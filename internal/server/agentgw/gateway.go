@@ -94,6 +94,7 @@ type AgentSession struct {
 	// hm:if network
 	probeSchedule *model.ProbeSchedule
 	traceIPv4     traceIPv4Egress // 与 sessions 一起由 Gateway.mu 保护
+	managedEgress managedEgress   // MCP 另一族出口证明，仅由 Gateway.mu 保护
 	// hm:end
 	PQAuthVerified    bool
 	PQIdentityPubB64  string
@@ -696,7 +697,7 @@ func (g *Gateway) handleConn(ctx context.Context, raw net.Conn, acceptedAt time.
 		g.handleBootstrap(tc)
 	// hm:if network
 	case protocol.ALPNProbe:
-		g.handleTraceIPv4Echo(tc, cs, acceptedAt)
+		g.handleGatewayEcho(tc, cs, acceptedAt)
 	// hm:end
 	case protocol.ALPNControl:
 		if len(cs.PeerCertificates) == 0 {
@@ -1016,6 +1017,9 @@ func (g *Gateway) handleAgentStream(_ context.Context, as *AgentSession, stream 
 				as.unknownLegacyCaps = unknown
 				as.uninstallReceipts = hello.UninstallReceipts && as.PQAuthVerified
 				as.mu.Unlock()
+				// hm:if network
+				g.setEgressCandidate(as, hello.Capabilities)
+				// hm:end
 				g.recordHostSSHState(as.HostID, as.InstallationID, as.RemoteIP,
 					hello.SSHHostPubKey, hello.SSHListening, hello.SSHActualMode, hello.SSHError,
 					hello.PolicyAllowInbound, hello.PolicyAllowOps, hello.PolicySource)

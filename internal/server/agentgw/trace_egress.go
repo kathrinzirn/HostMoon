@@ -28,14 +28,21 @@ type traceIPv4Egress struct {
 	sniUntil [len(traceGatewaySAN)]time.Time
 }
 
+// 两种观测只共用传输与回执验证，分属不同 SNI、待处理请求和结果。
+type gatewayEcho struct {
+	gateway    string
+	serverName string
+	family     string
+	started    time.Time
+	ctx        context.Context
+	echo       chan string // 一次性回连占用，成功写回 Echo 后才交付地址
+}
+
 type traceIPv4Probe struct {
-	gateway string
+	gatewayEcho
 	sni     int
-	started time.Time
-	ctx     context.Context
 	cancel  context.CancelFunc
 	waiters int
-	echo    chan string // 一次性回连占用，成功写回 Echo 后才交付地址
 	done    chan struct{}
 	ip      string
 	err     error
@@ -84,7 +91,10 @@ func (g *Gateway) ProbeTraceIPv4Egress(ctx context.Context, hostID, gatewayAddr 
 		}
 		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		as.traceIPv4.sniUntil[slot], _ = probeCtx.Deadline()
-		p = &traceIPv4Probe{gateway: gatewayAddr, sni: slot, started: now, ctx: probeCtx, cancel: cancel, done: make(chan struct{})}
+		p = &traceIPv4Probe{
+			gatewayEcho: gatewayEcho{gateway: gatewayAddr, serverName: traceGatewaySAN[slot], family: "ipv4", started: now, ctx: probeCtx},
+			sni:         slot, cancel: cancel, done: make(chan struct{}),
+		}
 		as.traceIPv4.pending = p
 		go g.runTraceIPv4Probe(as, p)
 	} else if p.gateway != gatewayAddr {
@@ -121,13 +131,13 @@ func (g *Gateway) ProbeTraceIPv4Egress(ctx context.Context, hostID, gatewayAddr 
 	return p.ip, p.err
 }
 
-func (g *Gateway) runTraceIPv4Probe(as *AgentSession, p *traceIPv4Probe) {
+func (g *Gateway) requestGatewayEcho(as *AgentSession, p *gatewayEcho) (string, bool, error) {
 	id := "diag_" + rand.Text()
 	req := protocol.ProbeNowReq{
 		RequestID: id, PeerAddr: p.gateway,
 		Target: model.NetProbeTarget{
-			ID: id, SourceHostID: as.HostID, TargetHostID: traceGatewaySAN[p.sni],
-			Protocol: model.ProbeTLS, AddressFamily: "ipv4", RouteMode: model.RouteDirect,
+			ID: id, SourceHostID: as.HostID, TargetHostID: p.serverName,
+			Protocol: model.ProbeTLS, AddressFamily: p.family, RouteMode: model.RouteDirect,
 			PacketsPerRound: 1, TimeoutMs: 2000,
 		},
 	}
@@ -136,9 +146,9 @@ func (g *Gateway) runTraceIPv4Probe(as *AgentSession, p *traceIPv4Probe) {
 	sm := resp.Sample
 	if err == nil && (!received || resp.Error != "" || sm.TargetID != id ||
 		sm.SourceID != as.HostID || sm.TargetHost != req.Target.TargetHostID ||
-		sm.Protocol != model.ProbeTLS || sm.Family != "ipv4" || sm.RouteMode != model.RouteDirect ||
+		sm.Protocol != model.ProbeTLS || sm.Family != p.family || sm.RouteMode != model.RouteDirect ||
 		sm.StatusCode != "ok" || sm.SentCount != 1 || sm.SuccessCount != 1) {
-		err = errors.New("Agent IPv4 出口探测未成功或回执不匹配")
+		err = errors.New("Agent 出口探测未成功或回执不匹配")
 	}
 	g.mu.RLock()
 	echo := p.echo
@@ -152,9 +162,13 @@ func (g *Gateway) runTraceIPv4Probe(as *AgentSession, p *traceIPv4Probe) {
 		}
 	}
 	if err == nil && ip == "" {
-		err = errors.New("未观测到 Agent 的公网 IPv4 回连")
+		err = errors.New("未观测到 Agent 的公网回连")
 	}
+	return ip, received, err
+}
 
+func (g *Gateway) runTraceIPv4Probe(as *AgentSession, p *traceIPv4Probe) {
+	ip, received, err := g.requestGatewayEcho(as, &p.gatewayEcho)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err == nil {
@@ -173,18 +187,26 @@ func (g *Gateway) runTraceIPv4Probe(as *AgentSession, p *traceIPv4Probe) {
 	close(p.done)
 }
 
-// 仅接收探测开始后新建的一个同证书、同 SNI 连接，
-// 地址只取网关所见 TCP 对端，控制流的同 ID 成功回执由 runTraceIPv4Probe 核对。
-func (g *Gateway) handleTraceIPv4Echo(conn *tls.Conn, cs tls.ConnectionState, acceptedAt time.Time) {
+// 必须持有 Gateway.mu。按用途匹配待处理请求，追踪回连永远不能充当准入证明。
+func (as *AgentSession) pendingGatewayEcho(serverName string) *gatewayEcho {
+	if serverName == managedEgressSAN {
+		return as.managedEgress.pending
+	}
+	if p := as.traceIPv4.pending; p != nil && serverName == p.serverName {
+		return &p.gatewayEcho
+	}
+	return nil
+}
+
+// 仅接收探测开始后新建的一个同证书、同 SNI、同族连接。
+// 地址只取网关所见 TCP 对端，控制流的同 ID 成功回执由 requestGatewayEcho 核对。
+func (g *Gateway) handleGatewayEcho(conn *tls.Conn, cs tls.ConnectionState, acceptedAt time.Time) {
 	defer conn.Close()
 	remote, ok := conn.RemoteAddr().(*net.TCPAddr)
 	if !ok || len(cs.PeerCertificates) == 0 {
 		return
 	}
 	addr := remote.AddrPort().Addr().Unmap()
-	if !model.IsPublicTraceIPv4(addr) {
-		return
-	}
 	peer, err := pki.ExtractPeerIdentity(cs.PeerCertificates[0])
 	if err != nil {
 		return
@@ -196,8 +218,8 @@ func (g *Gateway) handleTraceIPv4Echo(conn *tls.Conn, cs tls.ConnectionState, ac
 		g.mu.Unlock()
 		return
 	}
-	p := as.traceIPv4.pending
-	if p == nil || p.ctx.Err() != nil || acceptedAt.Before(p.started) || p.echo != nil || cs.ServerName != traceGatewaySAN[p.sni] {
+	p := as.pendingGatewayEcho(cs.ServerName)
+	if p == nil || p.ctx.Err() != nil || acceptedAt.Before(p.started) || p.echo != nil || !publicEchoAddress(addr, p.family) {
 		g.mu.Unlock()
 		return
 	}
@@ -214,7 +236,7 @@ func (g *Gateway) handleTraceIPv4Echo(conn *tls.Conn, cs tls.ConnectionState, ac
 		return
 	}
 	g.mu.RLock()
-	active := g.sessions[peer.HostID] == as && as.traceIPv4.pending == p && !as.Session.IsClosed() && p.ctx.Err() == nil
+	active := g.sessions[peer.HostID] == as && as.pendingGatewayEcho(cs.ServerName) == p && !as.Session.IsClosed() && p.ctx.Err() == nil
 	g.mu.RUnlock()
 	if active && protocol.WriteJSONFrame(conn, protocol.MsgProbeEchoResp, protocol.ProbeEchoResp{Seq: req.Seq}) == nil {
 		p.echo <- addr.String()

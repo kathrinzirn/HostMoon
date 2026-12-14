@@ -243,7 +243,7 @@ type AccessPolicy struct {
 	AdminAllowCIDRs      []string         `json:"admin_allow_cidrs"`       // 自定义源 IP/CIDR 白名单
 	MCPPublicEnabled     bool             `json:"mcp_public_enabled"`      // 默认 true，与管理端解耦
 	MCPRequirePQ         bool             `json:"mcp_require_pq"`          // 默认 false（兼容暂不支持 ML-KEM 的外部 MCP 客户端如 Codex CLI）；开启后强制要求 ML-KEM 后量子密钥交换
-	MCPManagedEgressOnly bool             `json:"mcp_managed_egress_only"` // 仅允许纳管 Agent 当前控制连接的出口 IP
+	MCPManagedEgressOnly bool             `json:"mcp_managed_egress_only"` // 仅允许在线 Agent 当前会话已验证的出口 IP
 	MCPAllowlistMode     MCPAllowlistMode `json:"mcp_allowlist_mode,omitempty"`
 	MCPAllowCIDRs        []string         `json:"mcp_allow_cidrs,omitempty"` // MCP 自己的名单，共用管理端名单时保留
 	MCPRateLimitPerMin   int              `json:"mcp_rate_limit_per_min"`

@@ -14,6 +14,10 @@ import (
 
 func systemSettingsTool() toolDef {
 	minScope := model.ScopeAdminFull
+	egressDescription := "仅允许已纳管节点 IP 访问。精确匹配在线 Agent 控制连接的出口，与其他准入规则取交集。默认关闭。"
+	// hm:if network
+	egressDescription += "双栈节点还可通过独立的 mTLS 回连验证另一地址族的公网出口，证明仅在当前会话和策略版本内短时有效。"
+	// hm:end
 	description := "读取或部分更新管理端及 MCP 访问策略（含独立、共用或合并 IP 白名单、节点出口限制及防误锁预检）、游客面板配置，管理 API/MCP Token 与操作审计。元库热备请用 storage_retention_manage。需全局 admin_full，create_token 可由受限管理员在原范围内签发。"
 	payloadDescription := "set_access_policy 只修改明确提交的字段，未传字段保留原值。set_public_portal 请先读取 projection_version 并提交该版本与改动字段。false、空串或空数组明确关闭或清空，版本冲突时需重读。"
 	// hm:if network
@@ -61,7 +65,7 @@ func systemSettingsTool() toolDef {
 						"admin_allow_cidrs":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "set_access_policy：管理端 IP 或网段白名单，MCP 可选择共用或合并这份名单"},
 						"mcp_public_enabled":      map[string]any{"type": "boolean", "description": "set_access_policy：是否开放公网 MCP，关闭后仅限已配置的内网网段"},
 						"mcp_require_pq":          map[string]any{"type": "boolean", "description": "set_access_policy：是否要求 MCP 客户端协商后量子密钥交换"},
-						"mcp_managed_egress_only": map[string]any{"type": "boolean", "description": "set_access_policy：仅允许已纳管节点 IP 访问。按当前在线 Agent 已认证控制连接的实际出口 IPv4 或 IPv6 精确匹配，与其他准入规则取交集。默认关闭"},
+						"mcp_managed_egress_only": map[string]any{"type": "boolean", "description": egressDescription},
 						"mcp_allowlist_mode": map[string]any{
 							"type":        "string",
 							"enum":        []string{"independent", "admin", "combined"},

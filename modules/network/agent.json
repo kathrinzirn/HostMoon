@@ -11,5 +11,6 @@
   "internal/server/agentgw/bandwidth_trace.go",
   "internal/server/agentgw/network.go",
   "internal/server/agentgw/trace_egress.go",
+  "internal/server/agentgw/managed_egress.go",
   "pkg/protocol/network.go"
 ]

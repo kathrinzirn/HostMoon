@@ -1,6 +1,9 @@
 package main
 
 import (
+	// hm:if network
+	"context"
+	// hm:end
 	"flag"
 	"strings"
 
@@ -19,6 +22,11 @@ func mcpModule() serverModule {
 			}
 			return nil
 		},
+		// hm:if network
+		start: func(ctx context.Context, svc *domain.Service) {
+			go svc.GW.RunManagedEgress(ctx, svc.Cfg.AgentPublicAddr)
+		},
+		// hm:end
 		listener: func(servers *api.Servers) endpoint { return endpoint{"public-mcp", *addr, servers.MCPHandler()} },
 	}
 }

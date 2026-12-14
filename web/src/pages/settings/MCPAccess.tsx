@@ -149,7 +149,7 @@ export function MCPAccess({ view, draft, edit, locked, validation, hiddenList }:
             <Switch
               size="sm"
               label="仅允许已纳管节点 IP 访问"
-              description="来源 IP 还须匹配在线节点的出口 IP。仍需验证 Token。"
+              description="仅匹配在线节点已验证的出口，仍需 Token。"
               checked={draft.mcp_managed_egress_only}
               disabled={locked}
               onChange={(checked) => edit({ mcp_managed_egress_only: checked })}

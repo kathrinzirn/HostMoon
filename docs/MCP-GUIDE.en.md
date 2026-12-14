@@ -15,7 +15,16 @@ The server listens on `127.0.0.1:18931` by default. If you use a reverse proxy o
 The same access rules apply to `/mcp` and the event stream at `/events/stream`.
 
 - By default, MCP uses its own allowlist and skips the allowlist check if the list is empty. If MCP shares the admin allowlist, that list must contain at least one entry. If you combine both lists, the source IP must match an entry on either list.
-- When public access is off, only the configured private networks can connect. If you enable **Allow only managed node IPs** (仅允许已纳管节点 IP 访问), the source IP must also match the egress IP of an online node’s control connection.
+- When public access is off, only the configured private networks can connect. With **Allow only managed node IPs** (仅允许已纳管节点 IP 访问) enabled, the source must exactly match a verified egress of an online Agent. The gateway recognizes the control connection’s source for the life of that session. All allowlist, encryption and token checks still apply.
+- Global Admins can use `system_settings_manage` with `get_access_policy` to check `current_client_ip` and `current_client_is_managed_egress` for the current request. Use `set_access_policy` with `payload.mcp_managed_egress_only` to change this setting. It defaults to off.
+
+<!-- hm:if network -->
+### Dual-stack egress
+
+When the Agent and gateway both support dual stack, MCP can use IPv6 while the control connection uses IPv4, or vice versa. With the restriction enabled, the server requests a separate mTLS callback from each eligible Agent. The Agent needs network probe support, permission to run TLS diagnostics and connectivity to the configured Agent gateway over the other IP family. The gateway must see the real source. Only the control connection’s egress qualifies until the callback succeeds.
+
+The gateway checks the callback certificate, active installation, IP family and matching control-channel response. It normally verifies the additional public IP every 40 seconds. The proof expires within 90 seconds. Failed attempts cannot renew it. A new observed address replaces the old one. Disconnecting the control session, revoking the installation or updating the access policy invalidates the proof. Unauthenticated requests never trigger probes. Reported interfaces, DNS records, previous addresses and route-trace results cannot establish eligibility.
+<!-- hm:end -->
 
 ## Tool reference
 
