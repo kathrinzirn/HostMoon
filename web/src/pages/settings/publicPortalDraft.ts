@@ -22,9 +22,11 @@ export const portalLabels = {
   // hm:if network
   show_compare_in_public: '多线对比',
   show_mesh_in_public: '节点互测',
+  show_china_traces: '中国四网逐跳路由',
+  show_global_traces: '全球网络逐跳路由',
   global_mesh_only_selected: '限定互测对端',
   public_china_source_host_ids: '中国四网',
-  public_global_source_host_ids: '全球概览',
+  public_global_source_host_ids: '全球网络',
   // hm:end
 };
 
@@ -50,6 +52,8 @@ export function normalizePortal(raw: PortalSettings): PortalSettings {
     public_global_source_host_ids: uniqueIDs(raw.public_global_source_host_ids),
     global_mesh_only_selected: !!raw.global_mesh_only_selected,
     show_network_alerts: raw.show_network_alerts !== false,
+    show_china_traces: raw.show_china_traces === true,
+    show_global_traces: raw.show_global_traces === true,
     // hm:end
   };
 }

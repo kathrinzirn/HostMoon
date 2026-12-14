@@ -5,7 +5,7 @@ English · [简体中文](README.zh-CN.md)
 Self-hosted network and host monitoring for Linux and macOS.
 
 <!-- hm:if network -->
-- Compare latency, packet loss and jitter across regions and four major Chinese networks. Trace routes and test bandwidth.
+- Compare latency, packet loss and jitter across regions and four major Chinese networks. [Trace both directions of selected links](docs/NETWORK-TRACES.en.md) and test bandwidth.
 <!-- hm:end -->
 - Track CPU, memory, disk usage and traffic. Set alerts and share a read-only status page.
 <!-- hm:if webssh -->

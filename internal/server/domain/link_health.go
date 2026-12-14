@@ -114,6 +114,7 @@ type cachedHostBaselines struct {
 }
 
 type cachedTraceSummary struct {
+	public      publicChinaTraceSummary
 	RouteLabel  string
 	RoutePath   string
 	RouteDetail string
@@ -3172,6 +3173,7 @@ func (s *Service) getHostTraceSummaries(srcHost model.Host) map[string]cachedTra
 				}
 				k := fam + "|" + strings.ToUpper(strings.TrimSpace(tr.IATA)) + "|" + strings.TrimSpace(tr.ISP)
 				byKey[k] = cachedTraceSummary{
+					public:      newPublicChinaTraceSummary(tr, wps),
 					RouteLabel:  tr.RouteLabel,
 					RoutePath:   tr.RoutePath,
 					RouteDetail: tr.RouteDetail,

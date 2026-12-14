@@ -2521,7 +2521,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         ? backbone
         : buildFallbackBackbone(source, validTargets);
     if (!telemetryIdx || telemetryIdx.list.length === 0) return base;
-    // 将有经纬度但尚未出现在骨干拓扑中的公开主机节点补入，确保全球概览地球不遗漏任何公开节点
+    // 将有经纬度但尚未出现在骨干拓扑中的公开主机节点补入，确保全球网络地球不遗漏任何公开节点
     const nodes: BackboneNodeData[] = base ? base.nodes.slice() : [];
     const seenIds = new Set(nodes.map((n) => String(n.id || '').replace(/^peer:/, '').trim()));
     const seenNames = new Set(nodes.map((n) => String(n.name || '').trim().toLowerCase()));

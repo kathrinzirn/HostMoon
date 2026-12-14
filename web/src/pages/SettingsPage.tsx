@@ -1692,7 +1692,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
               setNetworkSection(next);
             }}
             options={[
-              { value: 'global', label: '全球', icon: <Globe className="w-4 h-4" /> },
+              { value: 'global', label: '全球网络', icon: <Globe className="w-4 h-4" /> },
               { value: 'china', label: '中国四网', icon: <MapPinned className="w-4 h-4" /> },
             ]}
           />

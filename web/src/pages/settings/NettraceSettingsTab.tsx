@@ -19,6 +19,7 @@ import { Switch } from '../../components/ui/GlassControls';
 import { StatusPill } from '../../components/ui/GlassSurface';
 import { SelectDropdown } from '../../components/SelectDropdown';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { GlobalTraceSettings } from '../../components/network/GlobalTraceSettings';
 import { fmtTime, zhCollator } from '../../api';
 import { pickDefaultSource } from '../../utils/continents';
 import { routeBadgeClass } from '../../utils/networkColors';
@@ -198,7 +199,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
   if (section === 'global') {
     return (
       <div className="space-y-4 text-xs">
-        {/* 平台默认观测源（管理端与游客端全球网测共享；留空时默认自动优先 PEK） */}
+        {/* 平台默认观测源（管理端与游客端全球网络共享；留空时默认自动优先 PEK） */}
         <div className="hm-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -209,7 +210,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
               </StatusPill>
             </div>
             <p className="text-[11.5px] text-[var(--hm-muted)] leading-relaxed">
-              管理端和游客端首次打开全球视图时使用此节点。自动选择时优先北京（PEK）。游客只能使用对外公开的观测节点。
+              管理端和游客端首次打开全球网络时使用此节点。自动选择时优先北京（PEK）。游客只能使用对外公开的观测节点。
             </p>
           </div>
           <div
@@ -241,6 +242,8 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
             />
           </div>
         </div>
+
+        <GlobalTraceSettings initialSourceId={selectedHost?.id || autoHost?.id} />
 
         {/* 网络降级研判灵敏度（3 档可调：高灵敏 / 中档[默认] / 低灵敏） */}
         <div className="hm-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">

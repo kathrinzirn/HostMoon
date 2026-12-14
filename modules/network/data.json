@@ -1,4 +1,5 @@
 [
+  "docs/NETWORK-TRACES*.md",
   "internal/server/alerting/advanced.go",
   "internal/server/alerting/net_health.go",
   "internal/server/alerting/network.go",
@@ -6,7 +7,9 @@
   "internal/server/storage/meta_network.go",
   "internal/server/storage/meta_relay_manage.go",
   "internal/server/storage/meta_traces.go",
+  "internal/server/storage/meta_global_trace.go",
   "pkg/model/bandwidth.go",
+  "pkg/model/global_trace.go",
   "pkg/model/net_trace.go",
   "pkg/model/network_health.go",
   "pkg/model/network_public.go",

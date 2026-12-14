@@ -17,6 +17,7 @@ func networkModule() serverModule {
 		start: func(ctx context.Context, svc *domain.Service) {
 			go svc.StartRelayProbeScheduler(ctx)
 			go svc.Traces.StartScheduleLoop(ctx)
+			go svc.StartGlobalTraceLoop(ctx)
 			go svc.StartNetHealthAlertWatcher(ctx)
 			go backfillNetwork(ctx, svc)
 		},

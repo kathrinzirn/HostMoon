@@ -189,6 +189,12 @@ func buildPublicNetworkPayloads(proj *model.PublicProjectionV1, prevSnap *Public
 func (s *Service) writePublicNetworkFingerprint(h hash.Hash, pl *publicRefreshPreload) {
 	pubCfg := pl.pubCfg
 	if pubCfg.ShowNetworkTab && pl.hostsLoaded {
+		if pubCfg.ShowGlobalTraces && pubCfg.ShowMeshInPublic && len(pubCfg.PublicGlobalSourceHostIDs) > 0 {
+			if cfg, err := s.Meta.GetGlobalTraceConfig(); err == nil {
+				pl.globalTraces = cfg
+				_, _ = fmt.Fprintf(h, "global-traces:%d;", cfg.Revision)
+			}
+		}
 		hostMap := make(map[string]model.Host, len(pl.hosts))
 		for _, host := range pl.hosts {
 			hostMap[host.ID] = host

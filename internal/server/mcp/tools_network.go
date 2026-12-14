@@ -307,8 +307,8 @@ type publicNetworkQuery struct {
 func publicNetworkProperties() map[string]any {
 	return map[string]any{
 		"full":             map[string]any{"type": "boolean", "description": "overview 是否返回全部观测源（默认 false 仅返回默认主源与 network_sources 轻量目录）"},
-		"source_public_id": map[string]any{"type": "string", "description": "network / network_series 观测源公开 ID"},
-		"public_target_id": map[string]any{"type": "string", "description": "network_series 目标公开 ID"},
+		"source_public_id": map[string]any{"type": "string", "description": "network / network_series / network_traces 观测源公开 ID"},
+		"public_target_id": map[string]any{"type": "string", "description": "network_series / network_traces 目标公开 ID"},
 		"protocol":         map[string]any{"type": "string"},
 		"family":           map[string]any{"type": "string"},
 		"hours":            map[string]any{"type": "number"},

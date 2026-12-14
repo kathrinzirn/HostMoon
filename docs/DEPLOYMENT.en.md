@@ -41,6 +41,7 @@ Add a host in the console and run the generated install command on the host. Cho
 <!-- hm:if network -->
 - Open **Settings → Network and routing → China’s four networks** (系统设置 → 网络与路由 → 中国四网). Add cities by name or IATA code. Enter a hostname or IP and a TCP port for each carrier and city you want to monitor. No targets are supplied by default. Save, select a monitoring host and apply.
 - Reapply the template to each affected host after changing or removing targets. Unconfigured routes are hidden on the map.
+- Select managed direct links under **Settings → Network and routing → Global Network**. [Bidirectional tracing and visitor access](NETWORK-TRACES.en.md) start disabled. Check NAT ingress and egress before enabling them.
 - External route annotation sends hop addresses to your chosen provider.
 <!-- hm:end -->
 - Automatic geolocation is off by default. Enabling it with `HOSTMOON_GEOIP_PROVIDERS` sends host public IPs to the selected providers.

@@ -1,0 +1,172 @@
+package storage
+
+import (
+	"encoding/json"
+	"errors"
+	"time"
+
+	"hostmoon/pkg/model"
+)
+
+var ErrGlobalTraceConflict = errors.New("双向路由配置已更新，请重新读取后再保存")
+
+// GetGlobalTraceConfig 在同一个读取快照中取得版本及所选链路，空配置也有一行策略。
+func (s *MetaStore) GetGlobalTraceConfig() (model.GlobalTraceConfig, error) {
+	cfg := model.GlobalTraceConfig{Links: []model.GlobalTraceLink{}}
+	rows, err := s.ro().Query(`SELECT p.revision,p.enabled,p.interval_hours,p.updated_ms,
+		coalesce(l.a,''),coalesce(l.b,''),coalesce(l.family,'')
+		FROM global_trace_policy p LEFT JOIN global_trace_links l ON true
+		WHERE p.id=1 ORDER BY l.a,l.b,l.family`)
+	if err != nil {
+		return cfg, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var updated int64
+		var l model.GlobalTraceLink
+		if err := rows.Scan(&cfg.Revision, &cfg.Enabled, &cfg.IntervalHours, &updated, &l.A, &l.B, &l.Family); err != nil {
+			return cfg, err
+		}
+		if updated > 0 {
+			cfg.UpdatedAt = time.UnixMilli(updated).UTC()
+		}
+		if l.A != "" {
+			cfg.Links = append(cfg.Links, l)
+		}
+	}
+	return cfg, rows.Err()
+}
+
+// SaveGlobalTraceConfig 用版本条件原子替换选择集。调度器不回写配置，避免覆盖管理员的并发修改。
+func (s *MetaStore) SaveGlobalTraceConfig(cfg model.GlobalTraceConfig) (model.GlobalTraceConfig, error) {
+	var zero model.GlobalTraceConfig
+	if cfg.Links == nil {
+		return zero, errors.New("请明确指定链路列表")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return zero, err
+	}
+	defer tx.Rollback()
+	cfg.UpdatedAt = s.nowUTC().Truncate(time.Millisecond)
+	result, err := tx.Exec(`UPDATE global_trace_policy SET revision=revision+1,enabled=?,interval_hours=?,updated_ms=?
+		WHERE id=1 AND revision=?`, cfg.Enabled, cfg.IntervalHours, cfg.UpdatedAt.UnixMilli(), cfg.Revision)
+	if err != nil {
+		return zero, err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return zero, err
+	} else if n != 1 {
+		return zero, ErrGlobalTraceConflict
+	}
+	if _, err := tx.Exec(`DELETE FROM global_trace_links`); err != nil {
+		return zero, err
+	}
+	stmt, err := tx.Prepare(`INSERT INTO global_trace_links(a,b,family) VALUES(?,?,?)`)
+	if err != nil {
+		return zero, err
+	}
+	defer stmt.Close()
+	for _, l := range cfg.Links {
+		if _, err = stmt.Exec(l.A, l.B, l.Family); err != nil {
+			return zero, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return zero, err
+	}
+	cfg.Revision++
+	return cfg, nil
+}
+
+type GlobalTracePolicy struct {
+	Selected      bool
+	Enabled       bool
+	IntervalHours int
+	LastMS        int64
+}
+
+// GlobalTracePolicyForLink 在任务登记前以主键复核选择、间隔和最近一轮，防止候选列表被手动运行或并发更新抢先。
+func (s *MetaStore) GlobalTracePolicyForLink(l model.GlobalTraceLink) (GlobalTracePolicy, error) {
+	var p GlobalTracePolicy
+	err := s.ro().QueryRow(`SELECT enabled,interval_hours,
+		EXISTS(SELECT 1 FROM global_trace_links WHERE a=?1 AND b=?2 AND family=?3),
+		COALESCE((SELECT collected_ms FROM global_trace_history WHERE a=?1 AND b=?2 AND family=?3 ORDER BY collected_ms DESC LIMIT 1),0)
+		FROM global_trace_policy WHERE id=1`, l.A, l.B, l.Family).Scan(&p.Enabled, &p.IntervalHours, &p.Selected, &p.LastMS)
+	return p, err
+}
+
+// DueGlobalTraces 利用每条链路的时间索引判断到期时间，重启后不重复跑已完成的链路。
+func (s *MetaStore) DueGlobalTraces(now time.Time) ([]model.GlobalTraceLink, error) {
+	rows, err := s.ro().Query(`SELECT l.a,l.b,l.family,
+		COALESCE((SELECT h.collected_ms FROM global_trace_history h
+			WHERE h.a=l.a AND h.b=l.b AND h.family=l.family ORDER BY h.collected_ms DESC LIMIT 1),0) AS last_ms
+		FROM global_trace_policy p JOIN global_trace_links l ON p.id=1
+		WHERE p.enabled=1 AND last_ms <= ? - p.interval_hours*3600000
+		ORDER BY last_ms,l.a,l.b,l.family`, now.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var links []model.GlobalTraceLink
+	for rows.Next() {
+		var link model.GlobalTraceLink
+		var last int64
+		if err := rows.Scan(&link.A, &link.B, &link.Family, &last); err != nil {
+			return nil, err
+		}
+		links = append(links, link)
+	}
+	return links, rows.Err()
+}
+
+// InsertGlobalTrace 一轮一次写入，避免把不同采集时间的去回程拼在一起。
+func (s *MetaStore) InsertGlobalTrace(link model.GlobalTraceLink, round model.GlobalTraceRound) error {
+	if round.CollectedAt.IsZero() {
+		round.CollectedAt = s.nowUTC()
+	}
+	data, err := json.Marshal(round)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO global_trace_history(a,b,family,collected_ms,round_json) VALUES(?,?,?,?,?)`,
+		link.A, link.B, link.Family, round.CollectedAt.UnixMilli(), string(data))
+	return err
+}
+
+func (s *MetaStore) ListGlobalTraces(sourceID, peerID, family string, limit int) ([]model.GlobalTraceRound, error) {
+	link := model.NewGlobalTraceLink(sourceID, peerID, family)
+	if !link.Valid() {
+		return nil, errors.New("无效的双向路由链路")
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	rows, err := s.ro().Query(`SELECT round_json FROM global_trace_history WHERE a=? AND b=? AND family=?
+		ORDER BY collected_ms DESC,id DESC LIMIT ?`, link.A, link.B, link.Family, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]model.GlobalTraceRound, 0, limit)
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		var item model.GlobalTraceRound
+		if err := json.Unmarshal(data, &item); err != nil {
+			return nil, err
+		}
+		if sourceID == link.B {
+			item.Forward, item.Reverse = item.Reverse, item.Forward
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (s *MetaStore) PurgeGlobalTracesBefore(cutoff time.Time) error {
+	_, err := s.db.Exec(`DELETE FROM global_trace_history WHERE collected_ms < ?`, cutoff.UnixMilli())
+	return err
+}

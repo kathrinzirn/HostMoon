@@ -54,7 +54,7 @@ type NetworkProbeSettings struct {
 	AnomalyPremiumThreeISPOnly bool `json:"anomaly_premium_three_isp_only"`
 	// AnomalySensitivity 控制网络降级研判灵敏度：high（高灵敏）/ medium（中档，默认）/ low（低灵敏）。
 	AnomalySensitivity AnomalySensitivity `json:"anomaly_sensitivity"`
-	// DefaultSourceHostID 指定管理端与游客端全球网测的默认观测源主机 ID；为空时自动优先选择 IATA=PEK 的非内网观测节点。
+	// DefaultSourceHostID 指定管理端与游客端全球网络的默认观测源主机 ID；为空时自动优先选择 IATA=PEK 的非内网观测节点。
 	DefaultSourceHostID string    `json:"default_source_host_id,omitempty"`
 	UpdatedAt           time.Time `json:"updated_at,omitempty"`
 }
@@ -222,6 +222,7 @@ type NetTraceRecord struct {
 	TargetID       string              `json:"target_id,omitempty"`
 	TargetName     string              `json:"target_name"`
 	TargetAddr     string              `json:"target_addr"`
+	TargetPort     int                 `json:"target_port,omitempty"` // 旧记录为 0，表示当时未记录端口
 	ResolvedIP     string              `json:"resolved_ip,omitempty"`
 	IATA           string              `json:"iata"`     // 国内城市 IATA 代码
 	ISP            string              `json:"isp"`      // 电信 | 联通 | 移动 | 教育网

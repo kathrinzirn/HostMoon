@@ -45,6 +45,8 @@ func (p PublicPortalPatch) apply(pub *model.PublicPortalConfig) error {
 		"show_network_tab":              &pub.ShowNetworkTab,
 		"show_compare_in_public":        &pub.ShowCompareInPublic,
 		"show_mesh_in_public":           &pub.ShowMeshInPublic,
+		"show_china_traces":             &pub.ShowChinaTraces,
+		"show_global_traces":            &pub.ShowGlobalTraces,
 		"show_network_alerts":           &pub.ShowNetworkAlerts,
 		"public_china_source_host_ids":  &pub.PublicChinaSourceHostIDs,
 		"public_global_source_host_ids": &pub.PublicGlobalSourceHostIDs,
@@ -107,6 +109,7 @@ func (s *Service) PatchPublicPortal(caller Caller, patch PublicPortalPatch) (mod
 	}
 	s.InvalidatePublicCache()
 	s.Meta.WriteAudit(caller.Actor, caller.SourceIP, "settings.public_portal", "public_portal",
-		fmt.Sprintf("version=%d enabled=%v show_network_alerts=%v", pub.ProjectionVersion, pub.Enabled, pub.EffectiveShowNetworkAlerts()), "ok")
+		fmt.Sprintf("version=%d enabled=%v show_network_alerts=%v show_china_traces=%v show_global_traces=%v",
+			pub.ProjectionVersion, pub.Enabled, pub.EffectiveShowNetworkAlerts(), pub.ShowChinaTraces, pub.ShowGlobalTraces), "ok")
 	return pub, nil
 }

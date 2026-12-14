@@ -32,12 +32,17 @@ type publicSeriesResolveEnv struct {
 	targetsErr   error
 }
 
-func (s *Service) newPublicSeriesResolveEnv() *publicSeriesResolveEnv {
+func (s *Service) newPublicNetworkResolveEnv() *publicSeriesResolveEnv {
 	env := &publicSeriesResolveEnv{}
 	_ = s.Meta.GetSetting("public_portal", &env.pubCfg)
-	env.pubCfgHash = publicPortalConfigHash(env.pubCfg)
 	env.orderedUnionIDs, env.chinaSrcSet, env.globalSrcSet = resolvePublicNetworkSourceSets(env.pubCfg)
 	env.probeSettings = s.getNetworkProbeSettingsOrDefault()
+	return env
+}
+
+func (s *Service) newPublicSeriesResolveEnv() *publicSeriesResolveEnv {
+	env := s.newPublicNetworkResolveEnv()
+	env.pubCfgHash = publicPortalConfigHash(env.pubCfg)
 	env.showNetAlerts = env.pubCfg.EffectiveShowNetworkAlerts()
 	s.projMu.RLock()
 	env.curGen = s.projGen.Load()
@@ -99,8 +104,6 @@ func (s *Service) resolvePublicSeriesTargetWithEnv(env *publicSeriesResolveEnv, 
 		return nil, errors.New("source_public_id 和 public_target_id 不能为空")
 	}
 
-	chinaICMPEnabled := env.probeSettings.ChinaISPICMPEnabled
-
 	// O(1) 快速路径：复用同代次且配置哈希完全一致的 PublicSnapshot 反查 map，避免全表扫 net_probe_targets 与 hosts
 	if env.snapValid {
 		if _, srcOK := env.snap.allowedSourcePubIDs[sourcePublicID]; !srcOK {
@@ -132,6 +135,12 @@ func (s *Service) resolvePublicSeriesTargetWithEnv(env *publicSeriesResolveEnv, 
 	if matchedSrcID == "" {
 		return nil, ErrForbidden
 	}
+	return s.resolveCurrentPublicTarget(env, matchedSrcID, pubTargetID, protocolFilter, family)
+}
+
+// resolveCurrentPublicTarget 按现有目标和发布范围校验直连或镜像，曲线与逐跳详情共用。
+func (s *Service) resolveCurrentPublicTarget(env *publicSeriesResolveEnv, matchedSrcID, pubTargetID, protocolFilter, family string) (*model.NetProbeTarget, error) {
+	chinaICMPEnabled := env.probeSettings.ChinaISPICMPEnabled
 	allowChina := env.chinaSrcSet[matchedSrcID]
 	allowGlobal := env.globalSrcSet[matchedSrcID]
 	if !allowChina && !allowGlobal {

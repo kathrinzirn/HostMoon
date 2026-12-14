@@ -220,7 +220,7 @@ export interface GlobeRegionMeta {
 }
 
 /**
- * 全球网测五大洲特写顺序：北美、欧洲、亚太（含大洋洲）、南美、非洲。
+ * 全球网络五大洲特写顺序：北美、欧洲、亚太（含大洋洲）、南美、非洲。
  * 结合左侧 1 张代表节点卡，最多组成 1 + 5 = 6 列；无节点的地区自动隐藏。
  */
 export const GLOBE_CONTINENT_REGIONS: readonly GlobeRegionMeta[] = [

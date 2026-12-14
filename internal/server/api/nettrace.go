@@ -520,3 +520,60 @@ func (s *Servers) handleIPGeoOverrides(w http.ResponseWriter, r *http.Request, c
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+// handleGlobalTraceSettings 管理显式选择的直连链路，不更改常规互测或四网调度。
+func (s *Servers) handleGlobalTraceSettings(w http.ResponseWriter, r *http.Request, caller domain.Caller) {
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		view, err := s.svc.GetGlobalTraceSettings(r.Context(), caller)
+		writeResult(w, view, err)
+	case http.MethodPut:
+		var req domain.GlobalTraceUpdate
+		if err := decodeJSON(w, r, &req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "双向路由配置格式无效"})
+			return
+		}
+		view, err := s.svc.UpdateGlobalTraceSettings(r.Context(), caller, req)
+		writeResult(w, view, err)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Servers) handleGlobalTraces(w http.ResponseWriter, r *http.Request, caller domain.Caller) {
+	w.Header().Set("Cache-Control", "no-store")
+	var req domain.GlobalTraceQuery
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query()
+		req.SourceHostID, req.TargetHostID, req.Family = q.Get("source_host_id"), q.Get("target_host_id"), q.Get("family")
+		req.Limit, _ = strconv.Atoi(q.Get("limit"))
+		view, err := s.svc.GetGlobalTraceHistory(r.Context(), caller, req)
+		writeResult(w, view, err)
+	case http.MethodPost:
+		if err := decodeJSON(w, r, &req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "双向路由请求格式无效"})
+			return
+		}
+		resp, err := s.svc.RunGlobalTrace(caller, req)
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, resp)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Servers) handlePublicNetworkTraces(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	q := r.URL.Query()
+	view, err := s.svc.PublicNetworkTraces(q.Get("source_public_id"), q.Get("public_target_id"))
+	writeResult(w, view, err)
+}

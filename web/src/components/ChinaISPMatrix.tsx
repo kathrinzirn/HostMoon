@@ -813,10 +813,11 @@ export const ChinaISPMatrix: React.FC<ChinaISPMatrixProps> = React.memo(({
                   ev.stopPropagation();
                   cell.onOpenTrace?.();
                 }}
+                aria-label={`查看${cityLabel}${cell.isp}逐跳路由`}
                 title={
                   hasTrace
-                    ? `${tr?.routeDetail || tr?.routeLabel}${tr?.hopCount ? ` · ${tr.hopCount}跳` : ''}`
-                    : '执行或查看路由追踪'
+                    ? `查看逐跳路由 · ${tr?.routeDetail || tr?.routeLabel}${tr?.hopCount ? ` · ${tr.hopCount}跳` : ''}`
+                    : '查看逐跳路由'
                 }
                 className={`inline-flex items-center gap-1 min-w-0 max-w-full px-1.5 py-[1.5px] rounded-[6px] text-[10px] leading-[15px] tracking-tight font-semibold border transition whitespace-nowrap hover:brightness-110 active:scale-[0.98] cursor-pointer ${badgeClass}`}
               >

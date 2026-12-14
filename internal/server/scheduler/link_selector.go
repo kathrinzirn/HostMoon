@@ -86,6 +86,14 @@ type resolvedEndpoints struct {
 	listenV6OK bool
 }
 
+// hm:if network
+// FixedAddresses 返回按地址族验证后的入站端点。配置预览不为未解析的域名猜测地址族。
+func (e resolvedEndpoints) FixedAddresses() (ipv4, ipv6 string) {
+	return e.v4.addr, e.v6.addr
+}
+
+// hm:end
+
 type linkQualityStat struct {
 	hasData     bool
 	rounds      int
@@ -241,6 +249,15 @@ func hostCanDialPublicV6(h model.Host) bool {
 		return true
 	}
 	return false
+}
+
+// CanDialEndpoint 将预览与实测的出站协议栈判断收口。内网入口可走私网，公网 IPv6 必须有公网出站能力。
+func CanDialEndpoint(src model.Host, addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return !isPublicUnicastV4(addr) || hostCanDialPublicV4(src)
+	}
+	return addr.Is6() && (!isPublicUnicastV6(addr) || hostCanDialPublicV6(src))
 }
 
 func parseListenFamilies(actualListen string) (v4OK, v6OK bool) {
@@ -419,14 +436,14 @@ func (s *Scheduler) ResolveTransferEndpoints(ctx context.Context, dialerHost, li
 
 	if v4IP != "" && listenV4OK {
 		if a, ok := parseLinkAddr(v4IP); ok {
-			if !isPublicUnicastV4(a) || hostCanDialPublicV4(dialerHost) {
+			if CanDialEndpoint(dialerHost, a) {
 				out.v4 = resolvedEndpoint{addr: net.JoinHostPort(v4IP, portStr), source: v4Src}
 			}
 		}
 	}
 	if v6IP != "" && listenV6OK {
 		if a, ok := parseLinkAddr(v6IP); ok {
-			if !isPublicUnicastV6(a) || hostCanDialPublicV6(dialerHost) {
+			if CanDialEndpoint(dialerHost, a) {
 				out.v6 = resolvedEndpoint{addr: net.JoinHostPort(v6IP, portStr), source: v6Src}
 			}
 		}

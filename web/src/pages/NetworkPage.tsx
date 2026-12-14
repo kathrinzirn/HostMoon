@@ -14,6 +14,7 @@ import { lazyWithRetry as lazy } from '../components/ErrorBoundary';
 import {
   Activity,
   Waypoints,
+  Route,
   Plus,
   Pencil,
   Trash2,
@@ -193,6 +194,9 @@ const PinnedHistogramSection = lazy(() =>
     default: m.PinnedHistogramSection,
   }))
 );
+const RouteHistoryDrawer = lazy(() =>
+  import('../components/network/RouteHistoryDrawer').then((m) => ({ default: m.RouteHistoryDrawer }))
+);
 const TraceRouteDrawer = lazy(() =>
   import('../components/TraceRouteDrawer').then((m) => ({ default: m.TraceRouteDrawer }))
 );
@@ -285,7 +289,7 @@ const LazyGeoPinnedOverlayPanel = lazy(() =>
             option={chart.option}
             height={isMobile ? 210 : 320}
             allowFullscreen
-            fullscreenTitle={`全球网测延迟同屏叠加对比（${rangeLabelText}）`}
+            fullscreenTitle={`全球网络延迟同屏叠加对比（${rangeLabelText}）`}
             fullscreenSubtitle={
               isCrossSource
                 ? `跨源同屏对比 · ${sourceCount} 台观测源 · ${lines.length} 条曲线`
@@ -1207,6 +1211,9 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   }, []);
 
   // 中国四网 NextTrace 路由追踪最新记录与详情弹窗状态
+  const [globalTrace, setGlobalTrace] = useState<{
+    sourceHostId: string; sourceName: string; targetHostId: string; targetName: string; family: 'ipv4' | 'ipv6';
+  } | null>(null);
   const [traceDrawerTarget, setTraceDrawerTarget] = useState<TraceRouteDrawerTarget | null>(null);
 
   const metricLabel: 'P50' | 'P95' | 'MAX' = metricStat === 'p50' ? 'P50' : metricStat === 'max' ? 'MAX' : 'P95';
@@ -1239,7 +1246,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const [mobileAddTargetOpen, setMobileAddTargetOpen] = useState(false);
   const [mobileDeleteTarget, setMobileDeleteTarget] = useState<any | null>(null);
 
-  // 全球网测目标详情状态 + 地球当前聚焦城市（驱动「代表节点」卡片） + 跨源临时固定对比状态
+  // 全球网络目标详情状态 + 地球当前聚焦城市（驱动「代表节点」卡片） + 跨源临时固定对比状态
   const [geoInspect, setGeoInspect] = useState<GeoInspectState | null>(null);
   const [geoPanelOpen, setGeoPanelOpen] = useState(false);
   const [geoDetailView, setGeoDetailView] = useState<'latency' | 'bandwidth'>('latency');
@@ -2904,7 +2911,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     return items;
   }, [sortedTargets]);
 
-  // 桌面端全球网测自动选中默认目标（切源时优先延续上一目标，否则选延迟最低的非自身有效目标）
+  // 桌面端全球网络自动选中默认目标（切源时优先延续上一目标，否则选延迟最低的非自身有效目标）
   useEffect(() => {
     if (subTab !== 'global' || isMobile || showNetSkeleton || sortedTargets.length === 0) return;
     if (geoInspect) {
@@ -3426,7 +3433,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     liveRoundBudget,
   ]);
 
-  // 全球网测固定延迟对比清单（全部已固定面板 + 可选并入当前正在查看的不同线路，自动计算跨源色标与区分信息）
+  // 全球网络固定延迟对比清单（全部已固定面板 + 可选并入当前正在查看的不同线路，自动计算跨源色标与区分信息）
   const geoPinnedCompareItems: SmokePingLineItem[] = useMemo(() => {
     if (pinnedGeoLatency.length === 0) return [];
     const list: SmokePingLineItem[] = [];
@@ -3530,7 +3537,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     [geoPinnedCompareItems]
   );
 
-  // 全球网测：当前查看链路的直方图序列（全协议兼容，包含 Agent TLS / TCP / ICMP）
+  // 全球网络：当前查看链路的直方图序列（全协议兼容，包含 Agent TLS / TCP / ICMP）
   const geoHistogramLines: SmokePingLineItem[] = useMemo(() => {
     if (!geoActiveTarget) return [];
     const relayName = geoActiveTarget.relay_host_id ? hostNameMap.get(geoActiveTarget.relay_host_id) || '' : '';
@@ -3651,7 +3658,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
         return prev.filter((c) => c.pinKey !== pk);
       }
       if (prev.length >= 6) {
-        setMsg('最多同时固定 6 张全球网测直方图，请先取消一张旧固定');
+        setMsg('最多同时固定 6 张全球网络直方图，请先取消一张旧固定');
         return prev;
       }
       const title = formatHistogramPinTitle(
@@ -3660,7 +3667,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           sourceHostName: r.source_host_name,
           targetName: r.target_name,
         })),
-        '全球网测延迟分布直方图'
+        '全球网络延迟分布直方图'
       );
       return [
         ...prev,
@@ -3755,7 +3762,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
   const overlaySourceCount = chinaCrossSource.sourceCount;
 
-  // 当前全球网测正在查看的带宽测速链路 pinKey（用于同步当前卡片图钉状态与避免重复展示）
+  // 当前全球网络正在查看的带宽测速链路 pinKey（用于同步当前卡片图钉状态与避免重复展示）
   const activeGeoBwContext = useMemo(() => {
     if (!geoInspect || !geoActiveTarget || !geoActiveTarget.target_host_id || geoActiveTarget.target_host_id === srcHostId) {
       return null;
@@ -3871,7 +3878,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     [timeRange, resolvedWindow]
   );
 
-  // 全球网测共因聚合态势条数据与交互（聚焦定位最严重受影响节点，一键固定对比全部成员）
+  // 全球网络共因聚合态势条数据与交互（聚焦定位最严重受影响节点，一键固定对比全部成员）
   const { globalHealthGroups, globalMemberMetaMap } = useMemo(() => {
     const rawGroups: HealthGroupItem[] = Array.isArray(overview?.health_groups)
       ? overview.health_groups
@@ -4169,28 +4176,48 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <LinkDetailTabs view={geoDetailView} chart={geoDetailChartTab} hasBandwidth={Boolean(activeGeoBwContext)}
           onViewChange={setGeoDetailView} onChartChange={setGeoDetailChartTab} />
-        {geoDetailView === 'latency' && (
-          <GlassButton
-            size="sm"
-            material={isActiveGeoLatencyPinned ? 'tinted' : 'clear'}
-            onClick={togglePinCurrentGeoLatency}
-            aria-pressed={isActiveGeoLatencyPinned}
-            icon={<Pin className={isActiveGeoLatencyPinned ? 'fill-current' : ''} />}
-            iconPosition="start"
-            className={
-              isActiveGeoLatencyPinned
-                ? '!px-3 text-xs hm-primary'
-                : '!px-3 text-xs'
-            }
-            title={
-              isActiveGeoLatencyPinned
-                ? '已临时固定此延迟趋势面板（切源后保留对比）· 点击取消固定'
-                : '临时固定此延迟趋势面板（切换观测源/目标/协议栈后保留，支持跨源同屏叠加对比）'
-            }
-          >
-            {isActiveGeoLatencyPinned ? '已固定趋势' : '固定趋势'}
-          </GlassButton>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {activeGeoBwContext && geoActiveTarget.route_mode !== 'relay' && !geoActiveTarget.relay_host_id && (
+            <GlassButton
+              size="sm"
+              icon={<Route />}
+              iconPosition="start"
+              title="查看双向逐跳路由、采集历史与链路配置"
+              className="text-hm-accent"
+              onClick={() => setGlobalTrace({
+                sourceHostId: srcHostId,
+                sourceName: currentSourceName,
+                targetHostId: geoActiveTarget.target_host_id,
+                targetName: hostNameMap.get(geoActiveTarget.target_host_id) || cleanTargetName(geoActiveTarget.target_name),
+                family: geoActiveTarget.family === 'ipv6' ? 'ipv6' : 'ipv4',
+              })}
+            >
+              双向路由
+            </GlassButton>
+          )}
+          {geoDetailView === 'latency' && (
+            <GlassButton
+              size="sm"
+              material={isActiveGeoLatencyPinned ? 'tinted' : 'clear'}
+              onClick={togglePinCurrentGeoLatency}
+              aria-pressed={isActiveGeoLatencyPinned}
+              icon={<Pin className={isActiveGeoLatencyPinned ? 'fill-current' : ''} />}
+              iconPosition="start"
+              className={
+                isActiveGeoLatencyPinned
+                  ? '!px-3 text-xs hm-primary'
+                  : '!px-3 text-xs'
+              }
+              title={
+                isActiveGeoLatencyPinned
+                  ? '已临时固定此延迟趋势面板（切源后保留对比）· 点击取消固定'
+                  : '临时固定此延迟趋势面板（切换观测源/目标/协议栈后保留，支持跨源同屏叠加对比）'
+              }
+            >
+              {isActiveGeoLatencyPinned ? '已固定趋势' : '固定趋势'}
+            </GlassButton>
+          )}
+        </div>
       </div>
       <div
         hidden={geoDetailView === 'bandwidth' && Boolean(activeGeoBwContext)}
@@ -5562,7 +5589,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             </div>
           )}
 
-          {/* 全球网测跨源临时固定对比工作台（PC 与移动端共享，切源/关详情均完整保留） */}
+          {/* 全球网络跨源临时固定对比工作台（PC 与移动端共享，切源/关详情均完整保留） */}
           {(pinnedGeoLatency.length > 0 || pinnedGeoHistograms.length > 0 || pinnedGeoBandwidth.length > 0) && (
             <div className="space-y-4 pt-1">
               {/* A. 固定延迟面板对比区 */}
@@ -6787,6 +6814,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             }
           />
         </>
+      )}
+
+      {globalTrace && (
+        <Suspense fallback={<LoadingPill label="正在加载双向路由…" />}>
+          <RouteHistoryDrawer {...globalTrace} onClose={() => setGlobalTrace(null)} />
+        </Suspense>
       )}
 
       {/* 中国四网 NextTrace 路由可视化详情与历史留存抽屉（仅打开时按需懒加载） */}

@@ -104,6 +104,25 @@ var transitASNs = map[string]string{
 	"4788":   "TMNet",
 }
 
+// 公开历史只使用分类器可生成的受控词汇。运营商名称直接取自分类字典，避免维护第二份名单。
+func knownTraceNames(dicts ...map[string]string) map[string]bool {
+	names := make(map[string]bool)
+	for _, dict := range dicts {
+		for _, name := range dict {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+var (
+	tier1Names = knownTraceNames(tier1ASNs)
+	routeNames = knownTraceNames(tier1ASNs, ixpASNs, transitASNs)
+)
+
+func IsTier1Name(name string) bool    { return tier1Names[name] }
+func IsRouteHopName(name string) bool { return routeNames[name] || isChinaBackboneTag(name) }
+
 var (
 	cidrCN2     = mustCIDR("59.43.0.0/16")
 	cidr163     = mustCIDR("202.97.0.0/16")

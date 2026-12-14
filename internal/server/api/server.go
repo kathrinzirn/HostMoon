@@ -269,6 +269,7 @@ func (s *Servers) AdminHandler() http.Handler {
 	mux.HandleFunc("/api/v1/network/tcp-mesh/", s.requireAdminAuth(s.handleEnableHostTCPMesh))
 	mux.HandleFunc("/api/v1/network/china-isp/", s.requireAdminAuth(s.handleApplyChinaISP))
 	mux.HandleFunc("/api/v1/network/traces", s.requireAdminAuth(s.handleNetTraces))
+	mux.HandleFunc("/api/v1/network/traces/global", s.requireAdminAuth(s.handleGlobalTraces))
 	mux.HandleFunc("/api/v1/network/traces/history", s.requireAdminAuth(s.handleNetTraceHistory))
 	mux.HandleFunc("/api/v1/network/traces/run", s.requireAdminAuth(s.handleNetTraceRun))
 	mux.HandleFunc("/api/v1/network/traces/nodes-status", s.requireAdminAuth(s.handleNetTraceNodesStatus))
@@ -293,6 +294,7 @@ func (s *Servers) AdminHandler() http.Handler {
 	mux.HandleFunc("/api/v1/settings/access", s.requireAdminAuth(s.handleAccessPolicy))
 	mux.HandleFunc("/api/v1/settings/public-portal", s.requireAdminAuth(s.handlePublicPortalSetting))
 	// hm:if network
+	mux.HandleFunc("/api/v1/settings/global-trace", s.requireAdminAuth(s.handleGlobalTraceSettings))
 	mux.HandleFunc("/api/v1/settings/net-trace", s.requireAdminAuth(s.handleNetTraceSetting))
 	mux.HandleFunc("/api/v1/settings/net-trace/test-v4", s.requireAdminAuth(s.handleNetTraceTestV4))
 	mux.HandleFunc("/api/v1/settings/network-probe", s.requireAdminAuth(s.handleNetworkProbeSetting))
@@ -375,6 +377,7 @@ func (s *Servers) registerPublicRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/public/summary", s.handlePublicSummary)
 	// hm:if network
 	mux.HandleFunc("/api/public/network", s.handlePublicNetworkView)
+	mux.HandleFunc("/api/public/network/traces", s.handlePublicNetworkTraces)
 	mux.HandleFunc("/api/public/network/series", s.handlePublicNetworkSeries)
 	mux.HandleFunc("/api/public/network/series/batch", s.handlePublicNetworkSeriesBatch)
 	// hm:end

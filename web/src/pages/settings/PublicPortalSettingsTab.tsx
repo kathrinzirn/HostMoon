@@ -7,6 +7,7 @@ import { Checkbox, Switch } from '../../components/ui/GlassControls';
 // hm:if network
 import { Globe, Grid3X3 } from 'lucide-react';
 import { StatusPill } from '../../components/ui/GlassSurface';
+import { portalLabels } from './publicPortalDraft';
 // hm:end
 import { SelectDropdown } from '../../components/SelectDropdown';
 
@@ -56,7 +57,7 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
     {
       scope: 'china',
       title: '中国四网 · 可展示节点',
-      desc: '独立控制游客「中国四网」视图可见的观测节点；全部清空时将自动隐藏中国四网子页签与四网延迟/路由数据。',
+      desc: '选择游客在「中国四网」中可见的观测节点。全部清空后隐藏该页签及四网延迟和路由数据。',
       icon: <Grid3X3 className="w-3.5 h-3.5 text-hm-accent shrink-0" />,
       ids: chinaIDs,
       otherIDs: globalIDs,
@@ -65,8 +66,8 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
     },
     {
       scope: 'global',
-      title: '全球概览 · 可展示节点',
-      desc: '独立控制游客「全球概览」视图可见的观测节点；全部清空时将仅展示公开主机基础指标。',
+      title: '全球网络 · 可展示节点',
+      desc: '选择游客在「全球网络」中可见的观测节点。全部清空后仅展示公开主机基础指标。',
       icon: <Globe className="w-3.5 h-3.5 text-hm-violet shrink-0" />,
       ids: globalIDs,
       otherIDs: chinaIDs,
@@ -126,12 +127,12 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
             { key: 'enabled', label: '启用游客展示面板' },
             { key: 'show_nodes_tab', label: '公开节点主机指标（CPU/内存/流量）' },
             // hm:if network
-            { key: 'show_network_tab', label: '展示全球概览与四网监控' },
+            { key: 'show_network_tab', label: '展示全球网络与四网监控' },
             { key: 'show_network_alerts', label: '展示网络状态告警' },
             // hm:end
             // hm:if network
             { key: 'show_compare_in_public', label: '四网允许多线趋势对比' },
-            { key: 'show_mesh_in_public', label: '全球概览展示节点互测链路' },
+            { key: 'show_mesh_in_public', label: '展示全球网络节点互测链路' },
             // hm:end
           ] as const).map((sw) => (
             <div key={sw.key} className="flex items-center gap-2 text-[var(--hm-text)] select-none">
@@ -152,6 +153,19 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
           ))}
         </div>
 
+        {/* hm:if network */}
+        <div className="hm-card-subtle p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+            {(['show_china_traces', 'show_global_traces'] as const).map((key) => (
+              <Switch key={key} size="sm" label={portalLabels[key]} checked={pubCfg[key]}
+                onChange={(checked) => portal.edit({ [key]: checked })} />
+            ))}
+          </div>
+          <p className="text-[11px] leading-relaxed text-[var(--hm-muted)]">
+            默认关闭。只读展示已公开线路的逐跳记录。全球网络还需开启节点互测展示并选定追踪目标。服务端仅返回掩码后的公网 IP，隐藏私网地址和主机名。
+          </p>
+        </div>
+        {/* hm:end */}
         <p className="text-[var(--hm-muted)]">面板选项和批量修改需发布后生效。逐台勾选会即时保存该节点，其余草稿保留。</p>
         {/* hm:if network */}
         {/* W-27: 中国四网与全球网络节点可展示性独立白名单 */}
@@ -233,7 +247,7 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
                       className="cursor-pointer"
                       onClick={() => portal.edit({ global_mesh_only_selected: !pubCfg.global_mesh_only_selected })}
                     >
-                      严格限定互测对端：全球网络拓扑与排行仅展示上方已勾选节点之间的互测链路
+                      严格限定互测对端，仅展示上方已勾选节点之间的互测链路
                     </span>
                   </div>
                 )}
@@ -266,7 +280,7 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
                     <input
                       value={aliasVal}
                       onChange={(e) => setHostAliasDraft({ ...hostAliasDraft, [h.id]: e.target.value })}
-                      placeholder="游客脱敏别名（留空用原名）"
+                      placeholder="游客脱敏别名（留空自动生成）"
                       className="hm-input flex-1 min-w-0 h-10 px-3 text-xs"
                     />
                     {dirtyAlias && (

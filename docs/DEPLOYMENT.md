@@ -41,6 +41,7 @@ docker compose -f deploy/docker/docker-compose.yml up -d --build
 <!-- hm:if network -->
 - 在 **系统设置 → 网络与路由 → 中国四网** 按城市名称或 IATA 添加城市，为每条线路填写域名或 IP 和 TCP 端口。默认不提供目标，空白线路跳过。保存后选择观测节点并应用。
 - 修改或移除线路后，重新应用到对应节点。未提供的线路不会显示连线。
+- 在 **系统设置 → 网络与路由 → 全球网络** 选择纳管直连链路。[双向追踪与游客展示](NETWORK-TRACES.md)默认关闭，先核对 NAT 入口和出口，再按需启用。
 - 启用外部路由标注后，所选服务商会收到路由地址。
 <!-- hm:end -->
 - 自动定位默认关闭。设置 `HOSTMOON_GEOIP_PROVIDERS` 后，所选服务商会收到节点公网 IP。

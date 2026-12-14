@@ -401,7 +401,7 @@ export const EVAL_WINDOW_OPTIONS = [
 // hm:if network
 export const NET_CATEGORY_OPTIONS = [
   { value: 'china_isp', label: '中国四网' },
-  { value: 'global', label: '全球网测' },
+  { value: 'global', label: '全球网络' },
   { value: 'mesh', label: '节点互联' },
   { value: 'custom', label: '自定义' },
 ];

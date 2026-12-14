@@ -1,0 +1,104 @@
+import type { PublicGlobalTargetItem } from '../components/PublicGlobalTLSChart';
+import { publicChinaTargets, type PublicChinaCell } from './chinaPublicTargets.ts';
+import { buildPublicGlobalTargetKey } from './networkLabels.ts';
+
+interface PublicTraceSource {
+  source_public_id: string;
+  source_alias?: string;
+  allow_global_net?: boolean;
+  allow_china_isp?: boolean;
+  has_china_isp?: boolean;
+  has_global_net?: boolean;
+}
+
+type PublicTraceCache = Record<string, (PublicTraceSource & {
+  china_isp?: unknown;
+  target_ranking?: unknown;
+}) | undefined>;
+
+interface PublicTraceInputs {
+  tab: string;
+  config: {
+    enabled?: boolean;
+    show_network_tab?: boolean;
+    show_mesh_in_public?: boolean;
+    show_china_traces?: boolean;
+    show_global_traces?: boolean;
+  };
+  sources: readonly PublicTraceSource[];
+  selectedSourceId: string;
+  globalTargets: readonly PublicGlobalTargetItem[];
+  chinaCells: readonly PublicChinaCell[];
+  pins: readonly { source_public_id: string; key: string }[];
+  cache: PublicTraceCache;
+}
+
+export interface PublicTraceLink {
+  publicSourceId: string;
+  publicTargetId: string;
+  sourceName: string;
+  targetName: string;
+  family: 'ipv4' | 'ipv6';
+}
+
+export function makePublicPinKey(sourcePublicId: string, lineKey: string): string {
+  return `${sourcePublicId}::${lineKey}`;
+}
+
+// 非当前观测源的固定曲线不会跟随当前源轮询。详情拒绝访问后只撤下该目标的入口，
+// 保留同源其他目标和延迟图，重新加载该源时再以新投影为准。
+export function disableUnavailablePublicTrace(cache: PublicTraceCache, tab: string, link: PublicTraceLink): PublicTraceCache {
+  const { publicSourceId: id, publicTargetId } = link;
+  const snapshot = cache[id];
+  const field = tab === 'china' ? 'china_isp' : 'target_ranking';
+  const targets = snapshot?.[field];
+  if (snapshot?.source_public_id !== id || !Array.isArray(targets)) return cache;
+  const next = targets.map(target => target?.public_target_id === publicTargetId
+    ? { ...target, trace_enabled: false } : target);
+  return { ...cache, [id]: { ...snapshot, [field]: next } };
+}
+
+// 抽屉只保留选中的键。每次刷新都用最新公开目录与目标快照重建入口，固定曲线不保留旧权限。
+export function publicTraceLinks({
+  tab, config, sources, selectedSourceId, globalTargets, chinaCells, pins, cache,
+}: PublicTraceInputs) {
+  const links = new Map<string, PublicTraceLink>();
+  if (config.enabled !== true || config.show_network_tab !== true) return links;
+  if (tab === 'global' && config.show_global_traces === true && config.show_mesh_in_public === true) {
+    const source = sources.find(s => s.source_public_id === selectedSourceId);
+    if (!selectedSourceId || source?.allow_global_net !== true || source.has_global_net === false) return links;
+    for (const target of globalTargets) {
+      const { public_target_id, trace_enabled, family } = target;
+      if (trace_enabled !== true || typeof public_target_id !== 'string' || !public_target_id.trim() ||
+        (family !== 'ipv4' && family !== 'ipv6')) continue;
+      links.set(makePublicPinKey(selectedSourceId, buildPublicGlobalTargetKey(target)), {
+        publicSourceId: selectedSourceId, publicTargetId: public_target_id, family,
+        sourceName: source.source_alias || '观测源', targetName: target.target_name || '目标节点',
+      });
+    }
+  }
+  if (tab === 'china' && config.show_china_traces === true) {
+    const pinned = new Set(pins.map(p => makePublicPinKey(p.source_public_id, p.key)));
+    const pinnedSources = new Set(pins.map(p => p.source_public_id));
+    for (const source of sources) {
+      const id = source.source_public_id;
+      if (!id || source.allow_china_isp !== true || source.has_china_isp === false) continue;
+      let cells = chinaCells;
+      if (id !== selectedSourceId) {
+        if (!pinnedSources.has(id)) continue;
+        const snapshot = cache[id];
+        if (snapshot?.source_public_id !== id || snapshot.allow_china_isp !== true || snapshot.has_china_isp === false) continue;
+        cells = publicChinaTargets(snapshot.china_isp);
+      }
+      for (const cell of cells) {
+        const key = makePublicPinKey(id, cell.key);
+        if (!cell.trace_enabled || (id !== selectedSourceId && !pinned.has(key))) continue;
+        links.set(key, {
+          publicSourceId: id, publicTargetId: cell.public_target_id, family: cell.family,
+          sourceName: source.source_alias || '观测源', targetName: cell.city + cell.isp,
+        });
+      }
+    }
+  }
+  return links;
+}

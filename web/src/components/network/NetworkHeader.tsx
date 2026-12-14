@@ -48,7 +48,7 @@ export function NetworkHeader({ host, tab, onChange, children, onInteract }: {
   }, [open, host]);
   if (!host) return null;
   const options: SegmentedOption<NetworkTab>[] = [
-    { value: 'global', label: compact ? '全球' : '全球网测', 'aria-label': '全球网测', icon: compact ? undefined : <Globe /> },
+    { value: 'global', label: compact ? '全球' : '全球网络', 'aria-label': '全球网络', icon: compact ? undefined : <Globe /> },
     { value: 'china', label: compact ? '四网' : '中国四网', 'aria-label': '中国四网', icon: compact ? undefined : <Grid3X3 /> },
     { value: 'relay', label: compact ? '中继' : '中继设置', 'aria-label': '中继设置', icon: compact ? undefined : <Waypoints /> },
     { value: 'targets', label: compact ? '目标' : '探测目标', 'aria-label': '探测目标', icon: compact ? undefined : <Radio /> },

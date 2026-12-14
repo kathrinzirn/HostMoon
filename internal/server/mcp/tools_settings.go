@@ -85,6 +85,8 @@ func systemSettingsTool() toolDef {
 						// hm:if network
 						"show_network_tab":              map[string]any{"type": "boolean", "description": "set_public_portal 展示网络页"},
 						"show_compare_in_public":        map[string]any{"type": "boolean", "description": "set_public_portal 展示线路对比"},
+						"show_china_traces":             map[string]any{"type": "boolean", "description": "set_public_portal 在已公开四网范围内展示脱敏的逐跳路由，默认关闭"},
+						"show_global_traces":            map[string]any{"type": "boolean", "description": "set_public_portal 在已公开的节点互测链路展示所选全球双向路由，默认关闭"},
 						"show_mesh_in_public":           map[string]any{"type": "boolean", "description": "set_public_portal 展示节点互测"},
 						"public_china_source_host_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "set_public_portal 中国四网观测主机 ID 列表，[] 清空"},
 						"public_global_source_host_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "set_public_portal 全球网络观测主机 ID 列表，[] 清空"},

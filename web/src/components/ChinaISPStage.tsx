@@ -166,7 +166,7 @@ export function ChinaISPStage(props: ChinaISPStageProps) {
   const global = props.variant === 'global';
   return (
     <ViewportGlobeFrame inspecting={global && props.splitActive}>
-      <GlobeMainWindow title={global ? '全球网测' : '中国四网'} className={`space-y-4 min-w-0 ${props.className ?? ''}`}>
+      <GlobeMainWindow title={global ? '全球网络' : '中国四网'} className={`space-y-4 min-w-0 ${props.className ?? ''}`}>
         <GlobeStageContent {...props} />
       </GlobeMainWindow>
     </ViewportGlobeFrame>

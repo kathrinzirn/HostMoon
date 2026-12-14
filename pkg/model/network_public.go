@@ -1,6 +1,8 @@
 package model
 
 import (
+	"time"
+
 	"hostmoon/pkg/geo"
 )
 
@@ -40,6 +42,7 @@ type PublicRegionStatDTO struct {
 // PublicNetPointDTO 为游客网络拓扑/排行单点视图（彻底隐藏 target_host_id、relay_host_id 与真实地址）。
 type PublicNetPointDTO struct {
 	PublicTargetID string            `json:"public_target_id"`
+	TraceEnabled   bool              `json:"trace_enabled"`
 	TargetName     string            `json:"target_name"`
 	Category       string            `json:"category,omitempty"`
 	Region         string            `json:"region,omitempty"`
@@ -71,6 +74,7 @@ type PublicNetPointDTO struct {
 // PublicChinaISPCellDTO 为游客面板中国四网（已配置城市 × 电信/联通/移动/教育网）单格只读脱敏摘要。
 type PublicChinaISPCellDTO struct {
 	PublicTargetID string              `json:"public_target_id"`
+	TraceEnabled   bool                `json:"trace_enabled"`
 	Name           string              `json:"name"`
 	City           string              `json:"city"`
 	IATA           string              `json:"iata"`
@@ -97,6 +101,34 @@ type PublicChinaISPCellDTO struct {
 	RouteWaypoints []geo.TraceWaypoint `json:"route_waypoints,omitempty"` // 脱敏途经城市坐标（严禁含 IP / 主机名）
 	Live           *NetLinkLiveDTO     `json:"live,omitempty"`
 	Health         *NetLinkHealthDTO   `json:"health,omitempty"`
+}
+
+// PublicNetworkTraceDTO 仅提供当前公开目标的最近 20 轮脱敏结果，按采集时间倒序。
+type PublicNetworkTraceDTO struct {
+	Items []PublicTraceRoundDTO `json:"items"`
+}
+
+type PublicTraceRoundDTO struct {
+	CollectedAt time.Time                `json:"collected_at"`
+	Forward     PublicTraceDirectionDTO  `json:"forward"`
+	Reverse     *PublicTraceDirectionDTO `json:"reverse,omitempty"` // 仅全球网络有真实反向采集
+}
+
+type PublicTraceDirectionDTO struct {
+	Status     string              `json:"status"`
+	HopCount   int                 `json:"hop_count"`
+	FinalRTTMs float64             `json:"final_rtt_ms"`
+	Hops       []PublicTraceHopDTO `json:"hops"`
+}
+
+// PublicTraceHopDTO 不复用 TraceHop，避免新增原始字段意外进入公开接口。
+type PublicTraceHopDTO struct {
+	TTL     int     `json:"ttl"`
+	IP      string  `json:"ip"` // IPv4 仅显示前 16 位，IPv6 仅显示前 32 位，私网留空
+	ASN     string  `json:"asn"`
+	RTTMs   float64 `json:"rtt_ms"`
+	LossPct float64 `json:"loss_pct"`
+	Timeout bool    `json:"timeout"`
 }
 
 // PublicNetSeriesSampleDTO 为游客只读延迟趋势采样点（严禁携带 resolved_ip / host_id / relay 标识）。

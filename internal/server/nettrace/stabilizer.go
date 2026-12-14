@@ -260,7 +260,8 @@ func isTraceComparable(prev, curr model.NetTraceRecord) bool {
 	if !prev.Success {
 		return false
 	}
-	if prev.TargetAddr != curr.TargetAddr || prev.Protocol != curr.Protocol {
+	if prev.TargetAddr != curr.TargetAddr || prev.Protocol != curr.Protocol ||
+		(prev.TargetPort != 0 && curr.TargetPort != 0 && prev.TargetPort != curr.TargetPort) {
 		return false
 	}
 	if prev.ResolvedIP != "" && curr.ResolvedIP != "" && prev.ResolvedIP != curr.ResolvedIP {

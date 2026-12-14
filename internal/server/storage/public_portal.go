@@ -48,6 +48,8 @@ func (s *MetaStore) UpdatePublicPortal(expected int64, update func(*model.Public
 		current.ShowNetworkTab = previous.ShowNetworkTab
 		current.ShowCompareInPublic = previous.ShowCompareInPublic
 		current.ShowMeshInPublic = previous.ShowMeshInPublic
+		current.ShowChinaTraces = previous.ShowChinaTraces
+		current.ShowGlobalTraces = previous.ShowGlobalTraces
 		current.ShowNetworkAlerts = previous.ShowNetworkAlerts
 		current.PublicChinaSourceHostIDs = previous.PublicChinaSourceHostIDs
 		current.PublicGlobalSourceHostIDs = previous.PublicGlobalSourceHostIDs
@@ -94,6 +96,8 @@ func publicPortalForBuild(cfg model.PublicPortalConfig) model.PublicPortalConfig
 		cfg.ShowNetworkTab = false
 		cfg.ShowCompareInPublic = false
 		cfg.ShowMeshInPublic = false
+		cfg.ShowChinaTraces = false
+		cfg.ShowGlobalTraces = false
 		cfg.ShowNetworkAlerts = new(bool)
 		cfg.PublicChinaSourceHostIDs = nil
 		cfg.PublicGlobalSourceHostIDs = nil

@@ -13,6 +13,7 @@ import (
 type networkService struct {
 	Traces        *nettrace.Manager
 	probeConfigMu sync.Mutex
+	globalTraces  globalTraceState
 
 	netOvMu     sync.RWMutex
 	netOvCache  map[string]cachedNetOverview

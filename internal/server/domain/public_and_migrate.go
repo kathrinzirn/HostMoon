@@ -317,8 +317,11 @@ type publicRefreshPreload struct {
 	cfgHash     string
 	hosts       []model.Host
 	hostsLoaded bool
-	sampleFP    string
-	now         time.Time
+	// hm:if network
+	globalTraces model.GlobalTraceConfig
+	// hm:end
+	sampleFP string
+	now      time.Time
 }
 
 func (s *Service) currentPublicSampleFingerprintWithData(
@@ -635,6 +638,8 @@ func (s *Service) computePublicProjectionWithIndex(gen uint64, preload *publicRe
 			ShowNetworkTab:      pubCfg.ShowNetworkTab,
 			ShowCompareInPublic: pubCfg.ShowCompareInPublic,
 			ShowMeshInPublic:    pubCfg.ShowMeshInPublic,
+			ShowChinaTraces:     pubCfg.ShowChinaTraces,
+			ShowGlobalTraces:    pubCfg.ShowGlobalTraces,
 			ShowNetworkAlerts:   pubCfg.EffectiveShowNetworkAlerts(),
 			// hm:end
 			ProjectionVersion: pubCfg.ProjectionVersion,
@@ -726,7 +731,7 @@ func (s *Service) computePublicProjectionWithIndex(gen uint64, preload *publicRe
 	}
 
 	// hm:if network
-	s.projectPublicNetwork(proj, idx, pubCfg, hosts)
+	s.projectPublicNetwork(proj, idx, pubCfg, hosts, preload.globalTraces)
 	// hm:end
 
 	return proj, idx, sampleFP, nil

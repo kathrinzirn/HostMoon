@@ -220,6 +220,33 @@ func (s *MetaStore) ensureDefaultNetHealthAlertRule() error {
 // 版本 7 和 8 只在路由追踪真正可用时登记。关闭模块不会修改已有的路由记录。
 func (s *MetaStore) migrateNetworkTraces() error {
 	for _, stmt := range []string{
+		// 全球链路按主机对与地址族存储。保留已移除链路的历史，删除任一主机时一并清理。
+		`CREATE TABLE IF NOT EXISTS global_trace_policy (
+			id INTEGER PRIMARY KEY CHECK(id=1),
+			revision INTEGER NOT NULL DEFAULT 0,
+			enabled INTEGER NOT NULL DEFAULT 0,
+			interval_hours INTEGER NOT NULL DEFAULT 24 CHECK(interval_hours BETWEEN 1 AND 168),
+			updated_ms INTEGER NOT NULL DEFAULT 0
+		);`,
+		`INSERT OR IGNORE INTO global_trace_policy(id) VALUES(1);`,
+		`CREATE TABLE IF NOT EXISTS global_trace_links (
+			a TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+			b TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+			family TEXT NOT NULL CHECK(family IN ('ipv4','ipv6')),
+			CHECK(a < b),
+			PRIMARY KEY(a,b,family)
+		) WITHOUT ROWID;`,
+		`CREATE TABLE IF NOT EXISTS global_trace_history (
+			id INTEGER PRIMARY KEY,
+			a TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+			b TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+			family TEXT NOT NULL CHECK(family IN ('ipv4','ipv6')),
+			collected_ms INTEGER NOT NULL,
+			round_json TEXT NOT NULL,
+			CHECK(a < b)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_global_trace_history_link ON global_trace_history(a,b,family,collected_ms DESC,id DESC);`,
+		`CREATE INDEX IF NOT EXISTS idx_global_trace_history_time ON global_trace_history(collected_ms);`,
 		// v4：中国四网 NextTrace 路由追踪历史记录表
 		`CREATE TABLE IF NOT EXISTS net_traces (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -227,6 +254,7 @@ func (s *MetaStore) migrateNetworkTraces() error {
 			target_id TEXT NOT NULL DEFAULT '',
 			target_name TEXT NOT NULL DEFAULT '',
 			target_addr TEXT NOT NULL DEFAULT '',
+			target_port INTEGER NOT NULL DEFAULT 0,
 			resolved_ip TEXT NOT NULL DEFAULT '',
 			iata TEXT NOT NULL DEFAULT '',
 			isp TEXT NOT NULL DEFAULT '',
@@ -290,6 +318,9 @@ func (s *MetaStore) migrateNetworkTraces() error {
 		if _, err := s.db.Exec(stmt); err != nil {
 			return fmt.Errorf("migrate network traces: %w", err)
 		}
+	}
+	if err := s.ensureColumn("net_traces", "target_port", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
 	}
 	if err := s.ensureColumn("net_traces", "route_path", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err

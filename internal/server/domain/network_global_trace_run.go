@@ -1,0 +1,362 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"hostmoon/pkg/model"
+)
+
+type GlobalTraceQuery struct {
+	SourceHostID string `json:"source_host_id"`
+	TargetHostID string `json:"target_host_id"`
+	Family       string `json:"family"`
+	Limit        int    `json:"limit,omitempty"`
+}
+
+type GlobalTraceHistory struct {
+	Source        GlobalTraceNode          `json:"source"`
+	Target        GlobalTraceNode          `json:"target"`
+	Selected      bool                     `json:"selected"`
+	Scheduled     bool                     `json:"scheduled"`
+	IntervalHours int                      `json:"interval_hours"`
+	CanConfigure  bool                     `json:"can_configure"`
+	CanRun        bool                     `json:"can_run"`
+	Reason        string                   `json:"reason,omitempty"`
+	Warning       string                   `json:"warning,omitempty"`
+	Running       bool                     `json:"running"`
+	LastError     string                   `json:"last_error,omitempty"`
+	Items         []model.GlobalTraceRound `json:"items"`
+}
+
+type globalTraceJob struct {
+	cancel    context.CancelFunc
+	scheduled bool
+}
+
+type globalTraceState struct {
+	mu       sync.Mutex
+	running  map[model.GlobalTraceLink]globalTraceJob
+	failures map[model.GlobalTraceLink]string
+}
+
+func (s *Service) authorizeGlobalTrace(caller Caller, scope model.TokenScope, req GlobalTraceQuery) (model.GlobalTraceLink, error) {
+	l := model.NewGlobalTraceLink(req.SourceHostID, req.TargetHostID, req.Family)
+	if err := s.Authorize(caller, scope, l.A, l.B); err != nil {
+		return l, err
+	}
+	if !l.Valid() {
+		return l, fmt.Errorf("%w: 请选择不同的两台主机并指定 ipv4 或 ipv6", ErrBadRequest)
+	}
+	return l, nil
+}
+
+// 同一对端可能同时有多种协议，甚至只有反向存储的目标。只按实际生效的直连组合判断。
+func (s *Service) activeGlobalLinks() (map[model.GlobalTraceLink]bool, error) {
+	targets, err := s.Meta.ListNetProbeTargets("")
+	if err != nil {
+		return nil, err
+	}
+	active := make(map[model.GlobalTraceLink]bool)
+	for _, t := range targets {
+		if l, ok := model.GlobalTraceLinkForTarget(t); ok {
+			active[l] = true
+		}
+	}
+	return active, nil
+}
+
+func (s *Service) globalTraceHosts(l model.GlobalTraceLink) (model.Host, model.Host, error) {
+	a, err := s.Meta.GetHost(l.A)
+	if err != nil {
+		return model.Host{}, model.Host{}, err
+	}
+	b, err := s.Meta.GetHost(l.B)
+	if err != nil {
+		return model.Host{}, model.Host{}, err
+	}
+	if !globalTraceMember(*a) || !globalTraceMember(*b) {
+		return model.Host{}, model.Host{}, fmt.Errorf("%w: 追踪需要两台在役的纳管节点", ErrBadRequest)
+	}
+	return *a, *b, nil
+}
+
+func (s *Service) globalTraceBlocked(a, b model.Host) string {
+	if a.Status == model.HostStatusMaintenance || b.Status == model.HostStatusMaintenance {
+		return "有节点正在维护，恢复后可继续采集"
+	}
+	if !s.Traces.TraceAgentOnline(a.ID) || !s.Traces.TraceAgentOnline(b.ID) {
+		return "需要两端 Agent 同时在线，已保存的定时任务将在上线后继续"
+	}
+	return ""
+}
+
+func (s *Service) GetGlobalTraceHistory(ctx context.Context, caller Caller, req GlobalTraceQuery) (GlobalTraceHistory, error) {
+	var out GlobalTraceHistory
+	l, err := s.authorizeGlobalTrace(caller, model.ScopeReadOnly, req)
+	if err != nil {
+		return out, err
+	}
+	active, err := s.activeGlobalLinks()
+	if err != nil {
+		return out, err
+	}
+	a, b, err := s.globalTraceHosts(l)
+	if err != nil {
+		return out, err
+	}
+	cfg, err := s.Meta.GlobalTracePolicyForLink(l)
+	if err != nil {
+		return out, err
+	}
+	out.Selected = cfg.Selected
+	out.Scheduled = cfg.Enabled && out.Selected
+	out.IntervalHours = cfg.IntervalHours
+	out.CanConfigure = s.AuthorizeGlobal(caller, model.ScopeAdminFull) == nil
+	out.Source = s.globalTraceNode(ctx, a)
+	out.Target = s.globalTraceNode(ctx, b)
+	c := globalTraceCandidate(l, a, b, out.Source, out.Target)
+	out.Warning = c.Warning
+	switch {
+	case !active[l]:
+		out.Reason = "此地址族已没有启用的直连互测目标"
+	case c.Reason != "":
+		out.Reason = c.Reason
+	case !out.Selected:
+		out.Reason = "尚未选择这条链路。请在双向路由配置中勾选并保存。"
+	default:
+		out.Reason = s.globalTraceBlocked(a, b)
+	}
+	out.CanRun = out.Reason == "" && caller.CanOps()
+	source := strings.TrimSpace(req.SourceHostID)
+	target := strings.TrimSpace(req.TargetHostID)
+	if source == l.B {
+		out.Source, out.Target = out.Target, out.Source
+	}
+	// 先获取运行状态再读记录，避免最后一次轮询看到空闲且漏掉刚写入的结果。
+	s.globalTraces.mu.Lock()
+	_, out.Running = s.globalTraces.running[l]
+	out.LastError = s.globalTraces.failures[l]
+	s.globalTraces.mu.Unlock()
+	out.Items, err = s.Meta.ListGlobalTraces(source, target, l.Family, req.Limit)
+	if err != nil {
+		return out, err
+	}
+	if len(out.Items) > 0 {
+		if overrides, err := s.Meta.GetIPGeoOverrideMap(); err == nil && len(overrides) > 0 {
+			for i := range out.Items {
+				r := &out.Items[i]
+				r.Forward.Hops = model.ApplyIPGeoOverrides(r.Forward.Hops, overrides)
+				r.Reverse.Hops = model.ApplyIPGeoOverrides(r.Reverse.Hops, overrides)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) RunGlobalTrace(caller Caller, req GlobalTraceQuery) (map[string]bool, error) {
+	link, err := s.authorizeGlobalTrace(caller, model.ScopeOpsStandard, req)
+	if err != nil {
+		return nil, err
+	}
+	active, err := s.activeGlobalLinks()
+	if err != nil {
+		return nil, err
+	}
+	if !active[link] {
+		return nil, fmt.Errorf("%w: 此地址族没有启用的直连互测目标", ErrBadRequest)
+	}
+	err = s.startGlobalTrace(context.Background(), link, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	s.Meta.WriteAudit(caller.Actor, caller.SourceIP, "nettrace.global.run", link.A, link.B+" "+link.Family, "ok")
+	return map[string]bool{"accepted": true}, nil
+}
+
+const (
+	globalTraceParallel = 4 // 最多四对同时采集，去回各一次 RPC
+	globalTracePerNode  = 2
+)
+
+func (g *globalTraceState) busy(l model.GlobalTraceLink) error {
+	if _, ok := g.running[l]; ok {
+		return fmt.Errorf("%w: 这条链路正在追踪", ErrConflict)
+	}
+	if len(g.running) >= globalTraceParallel {
+		return fmt.Errorf("%w: 正在采集其他链路，请稍后重试", ErrConflict)
+	}
+	for _, id := range []string{l.A, l.B} {
+		n := 0
+		for key := range g.running {
+			if key.A == id || key.B == id {
+				n++
+			}
+		}
+		if n >= globalTracePerNode {
+			return fmt.Errorf("%w: 节点已有多条链路正在采集，请稍后重试", ErrConflict)
+		}
+	}
+	return nil
+}
+
+// startGlobalTrace 配置写入和任务登记共用一把锁。删除选择或暂停定时会取消已登记的相应任务。
+func (s *Service) startGlobalTrace(parent context.Context, l model.GlobalTraceLink, scheduledAt time.Time) error {
+	scheduled := !scheduledAt.IsZero()
+	g := &s.globalTraces
+	g.mu.Lock()
+	err := g.busy(l)
+	g.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	a, b, err := s.globalTraceHosts(l)
+	if err != nil {
+		return err
+	}
+	if reason := s.globalTraceBlocked(a, b); reason != "" {
+		return fmt.Errorf("%w: %s", ErrBadRequest, reason)
+	}
+	// DNS 解析不持有任务锁。预览和采集共用入站选择与可用性判断，不把两端都未发包记作已完成。
+	na, nb := s.globalTraceNode(parent, a), s.globalTraceNode(parent, b)
+	if parent.Err() != nil {
+		return parent.Err()
+	}
+	if c := globalTraceCandidate(l, a, b, na, nb); c.Reason != "" {
+		return fmt.Errorf("%w: %s", ErrBadRequest, c.Reason)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.busy(l); err != nil {
+		return err
+	}
+	cfg, err := s.Meta.GlobalTracePolicyForLink(l)
+	if err != nil {
+		return err
+	}
+	if !cfg.Selected || (scheduled && !cfg.Enabled) {
+		return fmt.Errorf("%w: 请先在双向路由配置中启用这条链路", ErrBadRequest)
+	}
+	if scheduled && cfg.LastMS > scheduledAt.Add(-time.Duration(cfg.IntervalHours)*time.Hour).UnixMilli() {
+		return nil
+	}
+	if g.running == nil {
+		g.running = make(map[model.GlobalTraceLink]globalTraceJob)
+	}
+	delete(g.failures, l)
+	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
+	g.running[l] = globalTraceJob{cancel: cancel, scheduled: scheduled}
+	go func() {
+		defer cancel()
+		round := s.collectGlobalTrace(ctx, l, a, b, na, nb)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		delete(g.running, l)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return
+		}
+		if ctx.Err() != nil {
+			s.recordGlobalTraceError(l, "本轮采集超时，请重试", ctx.Err())
+			return
+		}
+		if round.Forward.Status == "unavailable" && round.Reverse.Status == "unavailable" {
+			if g.failures == nil {
+				g.failures = make(map[model.GlobalTraceLink]string)
+			}
+			g.failures[l] = "两个方向均不可用，请确认端点及 Agent 状态"
+			return
+		}
+		if err := s.Meta.InsertGlobalTrace(l, round); err != nil {
+			s.recordGlobalTraceError(l, "本轮追踪结果未能保存，请重试", err)
+		}
+	}()
+	return nil
+}
+
+func (s *Service) recordGlobalTraceError(l model.GlobalTraceLink, msg string, err error) {
+	g := &s.globalTraces
+	if g.failures == nil {
+		g.failures = make(map[model.GlobalTraceLink]string)
+	}
+	g.failures[l] = msg
+	log.Printf("[global-trace] %s/%s %s: %v", l.A, l.B, l.Family, err)
+}
+
+func (s *Service) collectGlobalTrace(ctx context.Context, l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode) model.GlobalTraceRound {
+	cfg := s.Traces.GetConfig()
+	trace := func(src model.Host, dst GlobalTraceNode) model.GlobalTraceDirection {
+		if reason := globalTraceDirectionIssue(src, dst, l.Family); reason != "" {
+			return model.GlobalTraceDirection{Status: "unavailable", Error: reason}
+		}
+		// 固定拨号方和地址族，只使用已验证的解析结果。绝不翻转现有互测或者把控制连接的出口当作入口。
+		ap, err := netip.ParseAddrPort(dst.endpoint(l.Family).Inbound)
+		if err != nil || ap.Addr().Unmap().Is6() != (l.Family == "ipv6") {
+			return model.GlobalTraceDirection{Status: "unavailable", Error: "对端入口无法解析为指定地址族"}
+		}
+		return s.Traces.TraceGlobalDirection(ctx, src, ap.Addr().String(), int(ap.Port()), l.Family, cfg)
+	}
+	round := model.GlobalTraceRound{CollectedAt: time.Now().UTC()}
+	var wg sync.WaitGroup
+	wg.Go(func() { round.Forward = trace(a, nb) })
+	wg.Go(func() { round.Reverse = trace(b, na) })
+	wg.Wait()
+	return round
+}
+
+func (s *Service) dispatchDueGlobalTraces(ctx context.Context, now time.Time) error {
+	due, err := s.Meta.DueGlobalTraces(now)
+	if err != nil || len(due) == 0 {
+		return err
+	}
+	active, err := s.activeGlobalLinks()
+	if err != nil {
+		return err
+	}
+	for _, l := range due {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !active[l] {
+			continue
+		}
+		err = s.startGlobalTrace(ctx, l, now)
+		if err != nil && !errors.Is(err, ErrBadRequest) && !errors.Is(err, ErrConflict) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) StartGlobalTraceLoop(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	var nextPurge time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			s.globalTraces.mu.Lock()
+			for _, job := range s.globalTraces.running {
+				job.cancel()
+			}
+			s.globalTraces.mu.Unlock()
+			return
+		case now := <-ticker.C:
+			if now.After(nextPurge) {
+				cutoff := now.AddDate(0, 0, -s.Traces.GetConfig().KeepDays)
+				if err := s.Meta.PurgeGlobalTracesBefore(cutoff); err != nil {
+					log.Printf("[global-trace] retention: %v", err)
+				}
+				nextPurge = now.Add(6 * time.Hour)
+			}
+			if err := s.dispatchDueGlobalTraces(ctx, now); err != nil && ctx.Err() == nil {
+				log.Printf("[global-trace] schedule: %v", err)
+			}
+		}
+	}
+}

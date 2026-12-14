@@ -56,9 +56,9 @@ For tools with multiple actions, set `action` to the operation you want. For a s
 | `network_relay_manage` | Read-only | `list`, `evaluate`. Operators can also use `upsert` and `delete`. |
 | `network_trace_manage` | Read-only | `list_latest`, `history`, `nodes_status`, `list_geo_overrides`, `get_settings` |
 | `network_trace_manage` | Operator | `run`. Global Operators can also use `upsert_geo_override` and `delete_geo_override`. |
-| `network_trace_manage` | Global Admin | `set_settings`, `test_v4_token` |
+| `network_trace_manage` | Global Admin | `set_settings`, `test_v4_token`, `get_global_settings`, `set_global_settings` |
 | `system_settings_manage` | Read-only | `get_network_probe_settings`. Global Admins can also use `set_network_probe_settings`. |
-| `public_portal_query` | Read-only | `network`, `network_series`. For batch queries, pass up to 48 entries in `items`. |
+| `public_portal_query` | Read-only | `network`, `network_series`, `network_traces`. For batch queries, pass up to 48 entries in `items`. |
 
 When adding or editing an external target with `upsert`, specify `target.target_addr`. TCP and TLS also require `target.target_port` (1–65535). ICMP needs no port.
 
@@ -67,6 +67,13 @@ When adding or editing an external target with `upsert`, specify `target.target_
 Each entry requires an `iata` code from the catalog, `isp` (`电信`, `联通`, `移动`, `教育网`), `family` (`ipv4`, `ipv6`), `address` (a domain name or an IP of the specified family), and `tcp_port` (1–65535). Configure only the routes you need, with one entry per city, ISP, and address family combination.
 
 Operators can use `apply_china_isp` with `source_host_id` to apply the template to an authorized host. Applying an empty template removes targets managed by the template on that host. The response reports counts in `added`, `updated`, and `removed`.
+
+**[Bidirectional global routes](NETWORK-TRACES.en.md)** use `network_trace_manage`. Each Agent originates its own TCP trace.
+
+1. Call `get_global_settings` for `config`, `nodes` and `candidates`. Nodes report ingress, observed control-channel egress and NAT information per family. A candidate with a `reason` cannot be newly selected. A `warning` indicates that only one direction is available.
+2. Pass the complete `global_config` to `set_global_settings` with the current `revision`, schedule switch `enabled`, `interval_hours` (1–168) and `links`. Each link contains host IDs `a` and `b`, and `family` (`ipv4` or `ipv6`). To retain links around one node only, filter eligible candidates containing that host ID and omit display fields. Set `enabled=false` and `links=[]` to clear the selection. Reload on a revision conflict.
+3. For a selected link, call `run` with `source_host_id`, `target_host_id` and `family`. Operator access to both hosts is required. After `accepted`, call `history` with the same fields to check `running` and `items`. The default is 30 rounds and the maximum `limit` is 100. Each round includes `forward` and `reverse` relative to the selected source. China traces continue to use `iata` and `isp`. Omit `target_host_id` for China targets.
+4. Global Admins can use `system_settings_manage` with `get_public_portal` to read the current version, then `set_public_portal` with `payload.projection_version` and the desired `show_china_traces` and/or `show_global_traces` fields. Both default to off. Use `public_portal_query` with `network` to find entries with `trace_enabled`. Call `network_traces` with `source_public_id` and `public_target_id` for up to 20 read-only rounds. IPv4 shows the first two octets, IPv6 the first 32 bits. Hostnames and private addresses stay hidden.
 
 <!-- hm:end -->
 ### Metrics, storage, and backups

@@ -256,12 +256,12 @@ func (s *MetaStore) InsertNetTrace(rec *model.NetTraceRecord) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.Exec(`INSERT INTO net_traces(
-		source_host_id, target_id, target_name, target_addr, resolved_ip,
+		source_host_id, target_id, target_name, target_addr, target_port, resolved_ip,
 		iata, isp, family, protocol,
 		route_label, route_path, route_detail, route_tier, asn_path_json, route_signature, changed_from,
 		hop_count, final_rtt_ms, success, error, hops_json, collected_at
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		rec.SourceHostID, rec.TargetID, rec.TargetName, rec.TargetAddr, rec.ResolvedIP,
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		rec.SourceHostID, rec.TargetID, rec.TargetName, rec.TargetAddr, rec.TargetPort, rec.ResolvedIP,
 		rec.IATA, rec.ISP, rec.Family, rec.Protocol,
 		rec.RouteLabel, rec.RoutePath, rec.RouteDetail, rec.RouteTier, string(asnRaw), rec.RouteSignature, rec.ChangedFrom,
 		rec.HopCount, rec.FinalRTTMs, boolInt(rec.Success), rec.Error, string(hopsRaw),
@@ -292,7 +292,7 @@ func scanNetTrace(row interface{ Scan(dest ...any) error }, includeHops bool) (*
 	var asnJSON, hopsJSON, collectedAt string
 	var okInt int
 	if err := row.Scan(
-		&r.ID, &r.SourceHostID, &r.TargetID, &r.TargetName, &r.TargetAddr, &r.ResolvedIP,
+		&r.ID, &r.SourceHostID, &r.TargetID, &r.TargetName, &r.TargetAddr, &r.TargetPort, &r.ResolvedIP,
 		&r.IATA, &r.ISP, &r.Family, &r.Protocol,
 		&r.RouteLabel, &r.RoutePath, &r.RouteDetail, &r.RouteTier, &asnJSON, &r.RouteSignature, &r.ChangedFrom,
 		&r.HopCount, &r.FinalRTTMs, &okInt, &r.Error, &hopsJSON, &collectedAt,
@@ -317,14 +317,14 @@ func scanNetTrace(row interface{ Scan(dest ...any) error }, includeHops bool) (*
 	return &r, nil
 }
 
-const traceSelectCols = `id, source_host_id, target_id, target_name, target_addr, resolved_ip,
+const traceSelectCols = `id, source_host_id, target_id, target_name, target_addr, target_port, resolved_ip,
 	iata, isp, family, protocol,
 	route_label, route_path, route_detail, route_tier, asn_path_json, route_signature, changed_from,
 	hop_count, final_rtt_ms, success, error, hops_json, collected_at`
 
 // GetLatestSuccessNetTraceForKey 返回同一源节点到同一城市/运营商/协议族最近一次成功的路由记录（命中 net_traces_latest 主键点查，跳过大列 hops_json）。
 func (s *MetaStore) GetLatestSuccessNetTraceForKey(sourceHostID, iata, isp, family string) (*model.NetTraceRecord, error) {
-	row := s.ro().QueryRow(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.resolved_ip,
+	row := s.ro().QueryRow(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.target_port, t.resolved_ip,
 		t.iata, t.isp, t.family, t.protocol,
 		t.route_label, t.route_path, t.route_detail, t.route_tier, t.asn_path_json, t.route_signature, t.changed_from,
 		t.hop_count, t.final_rtt_ms, t.success, t.error, '' AS hops_json, t.collected_at
@@ -389,7 +389,7 @@ func (s *MetaStore) ListLatestNetTraces(sourceHostID string) ([]model.NetTraceRe
 	var rows *sql.Rows
 	var err error
 	if sourceHostID != "" {
-		rows, err = s.ro().Query(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.resolved_ip,
+		rows, err = s.ro().Query(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.target_port, t.resolved_ip,
 				t.iata, t.isp, t.family, t.protocol,
 				t.route_label, t.route_path, t.route_detail, t.route_tier, t.asn_path_json, t.route_signature, t.changed_from,
 				t.hop_count, t.final_rtt_ms, t.success, t.error, t.hops_json, t.collected_at
@@ -397,7 +397,7 @@ func (s *MetaStore) ListLatestNetTraces(sourceHostID string) ([]model.NetTraceRe
 			WHERE l.success_only = 0 AND l.source_host_id = ?
 			ORDER BY l.family ASC, l.iata ASC, l.isp ASC`, sourceHostID)
 	} else {
-		rows, err = s.ro().Query(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.resolved_ip,
+		rows, err = s.ro().Query(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.target_port, t.resolved_ip,
 				t.iata, t.isp, t.family, t.protocol,
 				t.route_label, t.route_path, t.route_detail, t.route_tier, t.asn_path_json, t.route_signature, t.changed_from,
 				t.hop_count, t.final_rtt_ms, t.success, t.error, t.hops_json, t.collected_at
@@ -426,7 +426,7 @@ func (s *MetaStore) ListLatestSuccessNetTraces(sourceHostID string) ([]model.Net
 	var rows *sql.Rows
 	var err error
 	if sourceHostID != "" {
-		rows, err = s.ro().Query(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.resolved_ip,
+		rows, err = s.ro().Query(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.target_port, t.resolved_ip,
 				t.iata, t.isp, t.family, t.protocol,
 				t.route_label, t.route_path, t.route_detail, t.route_tier, t.asn_path_json, t.route_signature, t.changed_from,
 				t.hop_count, t.final_rtt_ms, t.success, t.error, t.hops_json, t.collected_at
@@ -434,7 +434,7 @@ func (s *MetaStore) ListLatestSuccessNetTraces(sourceHostID string) ([]model.Net
 			WHERE l.success_only = 1 AND l.source_host_id = ?
 			ORDER BY l.family ASC, l.iata ASC, l.isp ASC`, sourceHostID)
 	} else {
-		rows, err = s.ro().Query(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.resolved_ip,
+		rows, err = s.ro().Query(`SELECT t.id, t.source_host_id, t.target_id, t.target_name, t.target_addr, t.target_port, t.resolved_ip,
 				t.iata, t.isp, t.family, t.protocol,
 				t.route_label, t.route_path, t.route_detail, t.route_tier, t.asn_path_json, t.route_signature, t.changed_from,
 				t.hop_count, t.final_rtt_ms, t.success, t.error, t.hops_json, t.collected_at
@@ -459,6 +459,25 @@ func (s *MetaStore) ListLatestSuccessNetTraces(sourceHostID string) ([]model.Net
 
 // ListNetTraceHistory 按源节点 + 城市 + 运营商 + 协议族查询历史留存路由记录（含完整逐跳数据）。
 func (s *MetaStore) ListNetTraceHistory(sourceHostID, iata, isp, family string, limit int) ([]model.NetTraceRecord, error) {
+	return s.listNetTraceHistory(sourceHostID, iata, isp, family, nil, limit)
+}
+
+// ListNetTraceHistoryForTarget 先按当前 TCP 目标过滤，再取最近的记录。
+// 旧目标或无 ID 的历史即使城市、运营商、地址族都相同，也不属于当前公开目标。
+func (s *MetaStore) ListNetTraceHistoryForTarget(t model.NetProbeTarget, limit int) ([]model.NetTraceRecord, error) {
+	iata, isp := strings.ToUpper(strings.TrimSpace(t.IATA)), strings.TrimSpace(t.ISP)
+	family := strings.ToLower(strings.TrimSpace(t.AddressFamily))
+	if family == "" {
+		family = "ipv4"
+	}
+	if t.SourceHostID == "" || t.ID == "" || strings.TrimSpace(t.TargetAddr) == "" || t.Protocol != model.ProbeTCP || t.TargetPort < 1 || t.TargetPort > 65535 ||
+		iata == "" || isp == "" || (family != "ipv4" && family != "ipv6") {
+		return nil, errors.New("无效的四网 TCP 追踪目标")
+	}
+	return s.listNetTraceHistory(t.SourceHostID, iata, isp, family, &t, limit)
+}
+
+func (s *MetaStore) listNetTraceHistory(sourceHostID, iata, isp, family string, target *model.NetProbeTarget, limit int) ([]model.NetTraceRecord, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
@@ -479,6 +498,13 @@ func (s *MetaStore) ListNetTraceHistory(sourceHostID, iata, isp, family string, 
 	if family != "" {
 		q += ` AND family=?`
 		args = append(args, family)
+	}
+	if target != nil {
+		// 旧记录未保存端口，只有在目标最后一次更新后采集的记录才可归入当前入口。
+		q += ` AND target_id=? AND target_addr=? AND protocol='tcp' AND
+			(target_port=? OR (target_port=0 AND julianday(collected_at) >=
+				(SELECT julianday(updated_at) FROM net_probe_targets WHERE id=?)))`
+		args = append(args, target.ID, strings.TrimSpace(target.TargetAddr), target.TargetPort, target.ID)
 	}
 	q += ` ORDER BY collected_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)

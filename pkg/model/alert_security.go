@@ -261,6 +261,8 @@ type PublicPortalConfig struct {
 	ShowNetworkTab            bool      `json:"show_network_tab"`
 	ShowCompareInPublic       bool      `json:"show_compare_in_public"`
 	ShowMeshInPublic          bool      `json:"show_mesh_in_public"`
+	ShowChinaTraces           bool      `json:"show_china_traces"`                       // 允许查看四网脱敏逐跳历史，默认关闭
+	ShowGlobalTraces          bool      `json:"show_global_traces"`                      // 允许查看已选互测链路的脱敏双向逐跳历史，默认关闭
 	ShowNetworkAlerts         *bool     `json:"show_network_alerts,omitempty"`           // 是否在游客端展示网络状态告警（默认 true；关闭后游客端完全隐藏异常告警态与告警条）
 	PublicChinaSourceHostIDs  []string  `json:"public_china_source_host_ids,omitempty"`  // 「中国四网」允许游客查看的观测节点 ID 白名单
 	PublicGlobalSourceHostIDs []string  `json:"public_global_source_host_ids,omitempty"` // 「全球网络」允许游客查看的观测节点 ID 白名单
@@ -314,15 +316,19 @@ type AuditEntry struct {
 
 // PublicPortalSettingsDTO 为游客端脱敏后的页面展示配置，彻底剥离 PublicSourceHostIDs 等内部标识。
 type PublicPortalSettingsDTO struct {
-	Enabled               bool   `json:"enabled"`
-	SiteTitle             string `json:"site_title"`
-	Subtitle              string `json:"subtitle"`
-	Announcement          string `json:"announcement,omitempty"`
-	DefaultTheme          string `json:"default_theme"`
-	ShowNodesTab          bool   `json:"show_nodes_tab"`
-	ShowNetworkTab        bool   `json:"show_network_tab"`
-	ShowCompareInPublic   bool   `json:"show_compare_in_public"`
-	ShowMeshInPublic      bool   `json:"show_mesh_in_public"`
+	Enabled             bool   `json:"enabled"`
+	SiteTitle           string `json:"site_title"`
+	Subtitle            string `json:"subtitle"`
+	Announcement        string `json:"announcement,omitempty"`
+	DefaultTheme        string `json:"default_theme"`
+	ShowNodesTab        bool   `json:"show_nodes_tab"`
+	ShowNetworkTab      bool   `json:"show_network_tab"`
+	ShowCompareInPublic bool   `json:"show_compare_in_public"`
+	ShowMeshInPublic    bool   `json:"show_mesh_in_public"`
+	// hm:if network
+	ShowChinaTraces  bool `json:"show_china_traces"`
+	ShowGlobalTraces bool `json:"show_global_traces"`
+	// hm:end
 	ShowNetworkAlerts     bool   `json:"show_network_alerts"`
 	DefaultSourcePublicID string `json:"default_source_public_id,omitempty"`
 	ProjectionVersion     int64  `json:"projection_version"`

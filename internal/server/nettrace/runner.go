@@ -50,7 +50,7 @@ var ErrAgentTraceUpgradeRequired = errors.New("该节点 Agent 暂未内置路�
 // errTraceTransportAborted 标记因节点重启/离线或控制面停机导致的传输层中断（不写库毒化历史路由，并熔断当前批次）。
 var errTraceTransportAborted = errors.New("trace transport aborted")
 
-// Manager 负责中国四网基于 Agent 内置引擎的自动/手动路由追踪、控制面批量 GeoIP/ASN 富化、线路标注、历史留存与路由变动告警。
+// Manager 负责四网与全球链路的 Agent 追踪和控制面富化，以及四网的调度、线路标注、历史留存与告警。
 type Manager struct {
 	meta            *storage.MetaStore
 	exec            AgentTraceRunner
@@ -762,6 +762,7 @@ func (m *Manager) runOneTargetWithDiff(ctx context.Context, host model.Host, tgt
 		TargetID:       tgt.TargetID,
 		TargetName:     tgt.TargetName,
 		TargetAddr:     tgt.Address,
+		TargetPort:     port,
 		IATA:           tgt.IATA,
 		ISP:            tgt.ISP,
 		Family:         tgt.Family,
@@ -777,101 +778,26 @@ func (m *Manager) runOneTargetWithDiff(ctx context.Context, host model.Host, tgt
 		return rec, nil, false, errors.New(rec.Error)
 	}
 
-	// 检查 Agent 内置路由追踪能力（旧版本 Agent 明确提示升级，不再下发 shell 或向远端注入 API Token）
-	capBackend := strings.TrimSpace(host.Capabilities.TraceV4Backend)
-	if tgt.Family == "ipv6" {
-		capBackend = strings.TrimSpace(host.Capabilities.TraceV6Backend)
-	}
-	if strings.TrimSpace(host.Capabilities.TraceV4Backend) == "" && strings.TrimSpace(host.Capabilities.TraceV6Backend) == "" {
-		rec.Success = false
-		rec.Error = ErrAgentTraceUpgradeRequired.Error()
+	// 仅四网追踪按原策略写入能力和执行失败，传输中断则由批次熔断。
+	if err := traceBackendError(host, tgt.Family); err != nil {
+		rec.Error = err.Error()
 		_ = m.meta.InsertNetTrace(rec)
-		return rec, nil, false, ErrAgentTraceUpgradeRequired
-	}
-	if capBackend == "" || capBackend == "unsupported" {
-		rec.Success = false
-		rec.Error = fmt.Sprintf("此节点当前不支持 %s TCP 路由追踪", strings.ToUpper(tgt.Family))
-		_ = m.meta.InsertNetTrace(rec)
-		return rec, nil, false, errors.New(rec.Error)
+		return rec, nil, false, err
 	}
 
-	if m.exec == nil {
-		rec.Success = false
-		rec.Error = "控制面路由追踪网关未就绪"
-		_ = m.meta.InsertNetTrace(rec)
-		return rec, nil, false, errors.New(rec.Error)
-	}
-
-	var traceResp protocol.TraceRouteResp
-	var rpcErr error
-	for attempt := 0; attempt < 2; attempt++ {
-		if ctx.Err() != nil {
-			return nil, nil, false, fmt.Errorf("%w: %v", errTraceTransportAborted, ctx.Err())
+	traceResp, err := m.runTraceRPC(ctx, host.ID, tgt.IATA, protocol.TraceRouteReq{
+		Target: tgt.Address, Port: port, Family: tgt.Family, MaxHops: cfg.MaxHops, Queries: cfg.Queries,
+	})
+	if err != nil {
+		if errors.Is(err, errTraceTransportAborted) {
+			return nil, nil, false, err
 		}
-		attemptCtx, cancelAttempt := context.WithTimeout(ctx, traceRPCTimeout)
-		traceResp, rpcErr = m.exec.RunTraceRoute(attemptCtx, host.ID, protocol.TraceRouteReq{
-			RequestID: fmt.Sprintf("nt_%s_%s_%d", tgt.IATA, tgt.Family, time.Now().UnixNano()),
-			Target:    tgt.Address,
-			Port:      port,
-			Family:    tgt.Family,
-			MaxHops:   cfg.MaxHops,
-			Queries:   cfg.Queries,
-			// 严格低于 Linux 内核 1000ms 初始 SYN 重传 RTO，杜绝重传 SYN 触发的 ICMP 回包将 1000ms 等待混入跳点 RTT
-			TimeoutMs: 900,
-		})
-		cancelAttempt()
-
-		// 批次已超时或取消时，底层流可能返回普通读写错误，不应写入假失败记录。
-		if ctx.Err() != nil {
-			return nil, nil, false, fmt.Errorf("%w: %v", errTraceTransportAborted, ctx.Err())
-		}
-		transient := isTransientTransportErr(rpcErr) || (rpcErr == nil && isTransientTransportText(traceResp.Error))
-		if !transient {
-			break
-		}
-		// 首次遇到 Agent 重启/重连瞬断（EOF / agent offline）：等待短时重连后无缝重试 1 次
-		if attempt == 0 && m.waitHostOnline(ctx, host.ID) {
-			continue
-		}
-		cause := rpcErr
-		if cause == nil {
-			cause = errors.New(traceResp.Error)
-		}
-		return nil, nil, false, fmt.Errorf("%w: %v", errTraceTransportAborted, cause)
-	}
-
-	if rpcErr != nil {
-		rec.Success = false
-		rec.Error = fmt.Sprintf("路由追踪执行失败: %v", rpcErr)
+		rec.Error = err.Error()
 		_ = m.meta.InsertNetTrace(rec)
-		return rec, nil, false, errors.New(rec.Error)
-	}
-	if traceResp.Error != "" {
-		rec.Success = false
-		rec.Error = traceResp.Error
-		_ = m.meta.InsertNetTrace(rec)
-		return rec, nil, false, errors.New(rec.Error)
+		return rec, nil, false, err
 	}
 
-	hops := convertRawTraceHops(traceResp.Hops, cfg.Queries)
-	if len(hops) == 0 {
-		rec.Success = false
-		rec.Error = "未采集到有效路由跳点"
-		_ = m.meta.InsertNetTrace(rec)
-		return rec, nil, false, errors.New(rec.Error)
-	}
-
-	enrichCtx, cancelEnrich := context.WithTimeout(ctx, 30*time.Second)
-	defer cancelEnrich()
-	// 控制面统一批量 NextTrace API v4 GeoIP + PTR 富化（失败或无 Token 时保留全部原始跳点）
-	if m.geoV4 != nil {
-		m.geoV4.EnrichHops(enrichCtx, m.getAPIV4Token(), hops)
-	}
-	// 补全缺失的公网 BGP / IRR ASN，确保逐跳展示完整且线路归类精准
-	if m.enricher != nil {
-		m.enricher.EnrichHops(enrichCtx, hops)
-	}
-
+	hops := m.enrichedTraceHops(ctx, traceResp.Hops, cfg.Queries)
 	cls := ClassifyRoute(hops, tgt.ISP)
 	rec.ResolvedIP = traceResp.ResolvedIP
 	if traceResp.Protocol != "" {
@@ -915,7 +841,7 @@ func (m *Manager) runOneTargetWithDiff(ctx context.Context, host model.Host, tgt
 	hasEvidence := len(rec.ASNPath) > 0 && (traceResp.Reached || countPublicTraceTTLs(hops) >= 3)
 	sameResolved := prev == nil || prev.ResolvedIP == "" || rec.ResolvedIP == "" || prev.ResolvedIP == rec.ResolvedIP
 	if !stab.Held && hasEvidence && sameResolved && prev != nil && prev.RouteSignature != "" && rec.RouteSignature != "" &&
-		prev.TargetAddr == rec.TargetAddr && prev.Protocol == rec.Protocol &&
+		prev.TargetAddr == rec.TargetAddr && (prev.TargetPort == 0 || prev.TargetPort == rec.TargetPort) && prev.Protocol == rec.Protocol &&
 		prev.RouteLabel != "直连/未知" && rec.RouteLabel != "直连/未知" {
 		prevLabel := strings.TrimSpace(prev.RouteLabel)
 		currLabel := strings.TrimSpace(rec.RouteLabel)

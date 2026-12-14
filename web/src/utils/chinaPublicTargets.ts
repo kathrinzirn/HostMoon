@@ -6,6 +6,7 @@ import type { LinkHealthInfo, LinkLiveStats } from './linkHealth';
 export interface PublicChinaCell {
   key: string;
   public_target_id: string;
+  trace_enabled: boolean;
   city: string;
   iata: string;
   isp: ChinaReturnISP;
@@ -44,6 +45,7 @@ export function publicChinaTargets(raw: unknown): PublicChinaCell[] {
     cells.push({
       key: [cell.public_target_id, protocol, family].join('|'),
       public_target_id: cell.public_target_id,
+      trace_enabled: cell.trace_enabled === true,
       city: city.name, iata: city.iata, isp: cell.isp, protocol, family,
       port: protocol === 'tcp' ? port : undefined,
       sample_count: cell.sample_count ?? 0, status: cell.status,

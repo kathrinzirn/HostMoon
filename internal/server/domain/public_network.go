@@ -220,6 +220,28 @@ func publicTargetID(targetID, routeMode, relayID string) string {
 	return "ptgt_" + storage.SHA256Hex("target|" + targetID + "|" + routeMode + "|" + relayID)[:10]
 }
 
+// 非纳管目标以当前配置的公开名称为准。管理端未填写名称时会用地址代填，
+// 此时不要把域名或历史样本中记录的旧名称公开给游客。
+func publicProbeTargetName(t model.NetProbeTarget) string {
+	name := strings.TrimSpace(t.Name)
+	addr := strings.TrimSuffix(strings.TrimSpace(t.TargetAddr), ".")
+	if strings.EqualFold(strings.TrimSuffix(name, "."), addr) || (strings.Contains(addr, ".") && strings.Contains(strings.ToLower(name), strings.ToLower(addr))) {
+		name = ""
+	}
+	if name != "" && !containsSensitiveIdentifier(name) {
+		return name
+	}
+	if model.IsChinaISPTarget(t) {
+		if city, ok := geo.ChinaProbeCityByIATA(t.IATA); ok {
+			return city.Name + inferChinaISP(t)
+		}
+	}
+	if loc, ok := geo.Lookup(t.IATA); ok {
+		return loc.IATA
+	}
+	return "Node"
+}
+
 func buildMirroredPeerRank(peer model.Host, t model.NetProbeTarget, pt NetworkTargetRank) NetworkTargetRank {
 	m := pt
 	m.TargetHost = peer.ID
@@ -250,7 +272,7 @@ func buildMirroredPeerRank(peer model.Host, t model.NetProbeTarget, pt NetworkTa
 }
 
 // projectPublicNetwork 仅按门户授权的观测源生成脱敏目录及曲线反查索引。
-func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publicProjectionIndex, pubCfg model.PublicPortalConfig, hosts []model.Host) {
+func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publicProjectionIndex, pubCfg model.PublicPortalConfig, hosts []model.Host, globalTraces model.GlobalTraceConfig) {
 	if !pubCfg.ShowNetworkTab {
 		return
 	}
@@ -524,6 +546,7 @@ func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publ
 
 		// 组装中国四网（已配置城市 × 运营商 × IPv4/IPv6 × TCP/ICMP）脱敏格子（仅当 allowChina=true）
 		if allowChina && srcHost.Modules.NetProbe {
+			traceTargets := indexPublicChinaTraces(targets)
 			for _, t := range targets {
 				if _, allowed := allowedTargets[t.ID]; !allowed || !model.IsChinaISPTarget(t) {
 					continue
@@ -572,13 +595,16 @@ func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publ
 					cell.Live = rk.Live
 					cell.Health = rk.Health
 				}
-				if tr, ok := traceByKey[fam+"|"+iata+"|"+isp]; ok {
-					cell.RouteLabel = tr.RouteLabel
-					cell.RoutePath = tr.RoutePath
-					cell.RouteDetail = tr.RouteDetail
-					cell.RouteTier = tr.RouteTier
-					cell.HopCount = tr.HopCount
-					cell.RouteWaypoints = tr.Waypoints
+				if tcp, matched := traceTargets.match(t, chinaICMPEnabled); matched {
+					cell.TraceEnabled = pubCfg.ShowChinaTraces && globalTraceMember(srcHost)
+					if tr, ok := traceByKey[fam+"|"+iata+"|"+isp]; ok && tr.public.matches(tcp) {
+						cell.RouteLabel = tr.public.label
+						cell.RoutePath = tr.public.path
+						cell.RouteDetail = tr.public.detail
+						cell.RouteTier = tr.public.tier
+						cell.HopCount = tr.HopCount
+						cell.RouteWaypoints = tr.public.waypoints
+					}
 				}
 				pubNet.ChinaISP = append(pubNet.ChinaISP, cell)
 				pubNet.HasChinaISP = true
@@ -596,16 +622,24 @@ func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publ
 				cat = "mesh"
 			}
 			ptPubID := publicTargetID(pt.TargetID, string(pt.RouteMode), pt.RelayHostID)
-			name := pt.TargetName
+			var name string
+			traceEnabled := false
 			if pt.TargetHost != "" {
 				th, ok := hostMap[pt.TargetHost]
 				if !ok || !isPublicMeshPeerAllowed(th, pubCfg, globalSrcSet) {
 					return model.PublicNetPointDTO{}, false
 				}
 				name = safePublicHostAlias(th, publicHostID(th.ID))
+				if peer, family, selected := publicGlobalTracePeer(tgt, srcID, hostMap, globalTraces); selected {
+					traceEnabled = peer == pt.TargetHost && family == normFamilyOrV4(pt.Family) && pt.Protocol == tgt.Protocol &&
+						pt.RouteMode == tgt.RouteMode && pt.RelayHostID == ""
+				}
+			} else {
+				name = publicProbeTargetName(tgt)
 			}
 			return model.PublicNetPointDTO{
 				PublicTargetID: ptPubID,
+				TraceEnabled:   traceEnabled,
 				TargetName:     name,
 				Category:       cat,
 				Region:         pt.Region,

@@ -1,4 +1,6 @@
 import { buildPublicGlobalTargetKey } from '../utils/networkLabels';
+import { makePublicPinKey } from '../utils/networkPublicTraces';
+import { PublicTraceButton } from './network/PublicTraceButton';
 import { useNetworkSeries, type PublicSeriesTarget } from '../hooks/useNetworkSeries';
 import { sampleLiveLatencyDots } from '../utils/latencyScatter';
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -41,6 +43,7 @@ export type PublicGlobalMetricStat = 'p50' | 'p95' | 'max';
 
 export interface PublicGlobalTargetItem {
   public_target_id?: string;
+  trace_enabled?: boolean;
   target_id?: string;
   target_name: string;
   category?: string;
@@ -67,6 +70,7 @@ export interface PublicGlobalTLSChartProps {
   sourcePublicId: string;
   sourceLabel: string;
   targets: PublicGlobalTargetItem[];
+  traceActions: ReadonlyMap<string, () => void>;
   metricStat: PublicGlobalMetricStat;
   lightTheme: boolean;
   /** 来自 3D 地球点击联动的聚焦目标 key 列表（null 表示显示全部） */
@@ -200,6 +204,7 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
   sourcePublicId,
   sourceLabel,
   targets,
+  traceActions,
   metricStat,
   lightTheme,
   selectedFocusKeys,
@@ -459,6 +464,23 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
 
   const isFilteredByUser =
     Boolean(soloKey) || hiddenKeys.size > 0 || Boolean(focusKeySet && focusKeySet.size > 0);
+
+  const traceLines = useMemo(() => {
+    if (!traceActions.size) return [];
+    // 聚焦时只列出图中线路。全部链路模式允许查看未进入 TLS 趋势前 24 名的已发布目标。
+    const pool = isFilteredByUser ? activeTargets : isDualStack ? targets.filter(t => t.family === activeFamily) : targets;
+    const seen = new Set<string>();
+    return pool.flatMap(target => {
+      if (!target.public_target_id || target.trace_enabled !== true) return [];
+      const key = makePublicPinKey(sourcePublicId, buildPublicGlobalTargetKey(target));
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const onOpenRouteTrace = traceActions.get(key);
+      return onOpenRouteTrace ? [{
+        key, label: target.target_name, protocol: target.protocol, family: target.family, onOpenRouteTrace,
+      }] : [];
+    });
+  }, [traceActions, isFilteredByUser, activeTargets, targets, sourcePublicId, isDualStack, activeFamily]);
 
   const resetVisibility = useCallback(() => {
     setSoloKey(null);
@@ -1127,6 +1149,7 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
               ? `${familyTargets.length} 条${isTLSOnly ? ' TLS' : '链路'}`
               : `${activeTargets.length}/${familyTargets.length} 条`}
           </StatusPill>
+          <PublicTraceButton lines={traceLines} />
 
           {focusKeySet && focusKeySet.size > 0 && (
             <GlassButton
