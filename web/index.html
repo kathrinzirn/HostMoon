@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN" class="dark" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#091523" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F3F6FA" media="(prefers-color-scheme: light)" />
+    <meta name="format-detection" content="telephone=no, address=no, email=no" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="HostMoon" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="HostMoon" />
+    <meta property="og:image" content="/icon-512.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/favicon-16.png" type="image/png" sizes="16x16" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
+    <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#253F61" />
+    <title>HostMoon</title>
+    <script src="/theme-init.js?v=2"></script>
+    <!-- React 将按需加载的玻璃组件样式插到带 precedence 的样式之后。先固定层序，避免 reset 晚于业务控件。 -->
+    <style data-precedence="hostmoon">
+      @layer properties, theme, base, components, utilities;
+      :root,.hm-rail,.hm-portal-header{--hm-logo-cat:#eff4fc;--hm-logo-moon:#ffca4d}
+      :root.light{--hm-logo-cat:#0e2139;--hm-logo-moon:#ffb20a}
+      .hm-logo-cat{fill:var(--hm-logo-cat)}
+      .hm-logo-moon{fill:var(--hm-logo-moon)}
+      body{margin:0}
+      .hm-boot{min-height:100dvh;display:grid;place-items:center;background:#091523;color:#eff4fc;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",system-ui,sans-serif}
+      .light .hm-boot{background:#f3f6fa;color:#0e2139}
+      .hm-boot-in{display:flex;flex-direction:column;align-items:center;gap:16px}
+      .hm-boot-logo{width:52px;height:52px;display:block}
+      .hm-boot-title{font-size:20px;font-weight:680;line-height:1.25;letter-spacing:-.03em}
+      .hm-boot-txt{font-size:12px;opacity:.72}
+      .hm-boot-bar{width:144px;height:3px;border-radius:999px;background:#8192ab33;overflow:hidden;position:relative}
+      .hm-boot-bar::after{content:"";position:absolute;inset:0;width:46%;border-radius:999px;background:#ffb20a;animation:hmBoot 1.25s cubic-bezier(.4,0,.2,1) infinite}
+      @keyframes hmBoot{0%{transform:translateX(-110%)}100%{transform:translateX(240%)}}
+      @media (prefers-reduced-motion:reduce){.hm-boot-bar::after{animation:none;width:100%;opacity:.45}}
+    </style>
+  </head>
+  <body class="antialiased">
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <symbol id="hm-brand" viewBox="0 0 64 64"><!-- hm-brand-art --></symbol>
+    </svg>
+    <div id="root">
+      <div class="hm-boot" role="status" aria-live="polite">
+        <div class="hm-boot-in">
+          <svg class="hm-boot-logo" width="52" height="52" aria-hidden="true"><use href="#hm-brand" /></svg>
+          <div style="text-align:center;display:flex;flex-direction:column;gap:4px">
+            <div class="hm-boot-title">HostMoon</div>
+            <div class="hm-boot-txt">正在加载实时监控数据…</div>
+          </div>
+          <div class="hm-boot-bar"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

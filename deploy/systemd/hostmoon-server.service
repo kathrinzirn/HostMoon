@@ -1,0 +1,41 @@
+[Unit]
+Description=HostMoon Monitoring and Operations Control Plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 专用低权限运行账户（部署前创建：useradd --system --home-dir /var/lib/hostmoon --shell /usr/sbin/nologin hostmoon）
+User=hostmoon
+Group=hostmoon
+StateDirectory=hostmoon
+StateDirectoryMode=0700
+WorkingDirectory=/opt/hostmoon
+ExecStart=/opt/hostmoon/hostmoon-server \
+  --data-dir /var/lib/hostmoon \
+  --bin-dir /opt/hostmoon/dist --verify-agents \
+  --admin-listen 127.0.0.1:18930 \
+  --public-listen 127.0.0.1:18932 \
+  --agent-listen 0.0.0.0:18444 \
+  --control-url https://ops.example.com \
+  --agent-addr ops.example.com:18444
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+# systemd 安全沙箱加固（W-33）
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hostmoon
+PrivateTmp=true
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

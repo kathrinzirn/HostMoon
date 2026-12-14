@@ -1,0 +1,33 @@
+# HostMoon Control Plane 生产精简镜像（静态 Go 二进制 + 非 root 运行）
+FROM alpine:3.23
+
+ARG TARGETARCH
+
+RUN apk add --no-cache ca-certificates tzdata curl \
+    && addgroup -g 10001 -S hostmoon \
+    && adduser -u 10001 -S -G hostmoon -h /var/lib/hostmoon -s /sbin/nologin hostmoon \
+    && mkdir -p /var/lib/hostmoon /opt/hostmoon/dist \
+    && chown -R 10001:10001 /var/lib/hostmoon /opt/hostmoon
+
+COPY dist/hostmoon-server-linux-${TARGETARCH} /usr/local/bin/hostmoon-server
+COPY dist/THIRD-PARTY-NOTICES.txt dist/BUILD.txt dist/LICENSE* dist/NOTICE* /usr/share/doc/hostmoon/
+COPY dist/AGENT_MODULES dist/SHA256SUMS dist/hostmoon-agent-linux-* dist/hostmoon-agent-darwin-* /opt/hostmoon/dist/
+RUN chmod 0755 /usr/local/bin/hostmoon-server \
+    && chmod 0644 /usr/share/doc/hostmoon/* /opt/hostmoon/dist/* \
+    && cd /opt/hostmoon/dist && sha256sum -c SHA256SUMS
+
+USER 10001:10001
+WORKDIR /var/lib/hostmoon
+
+ENV TZ=Asia/Shanghai \
+    HOSTMOON_DATA_DIR=/var/lib/hostmoon \
+    HOSTMOON_VERIFY_AGENTS=true \
+    HOSTMOON_BIN_DIR=/opt/hostmoon/dist \
+    HOSTMOON_AGENT_LISTEN=:18444 \
+    HOSTMOON_ADMIN_LISTEN=127.0.0.1:18930 \
+    HOSTMOON_PUBLIC_LISTEN=127.0.0.1:18932
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:18930/healthz >/dev/null || exit 1
+
+ENTRYPOINT ["/usr/local/bin/hostmoon-server"]

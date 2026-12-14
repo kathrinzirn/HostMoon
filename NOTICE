@@ -1,0 +1,18 @@
+HostMoon — host monitoring and operations
+Copyright © 2026 kathrinzirn (https://github.com/kathrinzirn)
+SPDX-License-Identifier: GPL-3.0-only
+
+HostMoon is free software. You can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free
+Software Foundation, version 3 only.
+
+HostMoon is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY, including the implied warranties of MERCHANTABILITY and
+FITNESS FOR A PARTICULAR PURPOSE. See LICENSE for the full terms.
+
+Source: https://github.com/kathrinzirn/HostMoon
+
+Third-party components retain their respective copyrights and licenses.
+See deploy/notices/web-credits.txt for code and assets included in the
+source tree. Release builds include THIRD-PARTY-NOTICES.txt with license
+texts, attributions and versioned source locations for bundled components.

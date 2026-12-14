@@ -1,0 +1,14 @@
+**
+!deploy/
+!deploy/docker/
+!deploy/docker/Dockerfile.server
+!dist/
+!dist/hostmoon-server-linux-*
+!dist/THIRD-PARTY-NOTICES.txt
+!dist/LICENSE
+!dist/NOTICE
+!dist/BUILD.txt
+!dist/SHA256SUMS
+!dist/AGENT_MODULES
+!dist/hostmoon-agent-linux-*
+!dist/hostmoon-agent-darwin-*

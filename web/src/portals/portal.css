@@ -1,0 +1,100 @@
+@layer components {
+  .hm-portal-header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--hm-ink);
+    border-bottom: 1px solid rgb(255 255 255 / 10%);
+    color-scheme: dark;
+    color: #f3f7fe;
+    padding-top: var(--hm-safe-t);
+    --hm-focus: #ffca4d;
+    --hm-muted: #b8ccdf;
+  }
+  .hm-portal-line {
+    height: var(--hm-topbar-h);
+    display: flex;
+    align-items: center;
+    gap: clamp(14px, 2.3vw, 38px);
+    min-width: 0;
+  }
+  .hm-portal-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .hm-portal-brand h1 { font-weight: 680; font-size: 20px; letter-spacing: -.03em; line-height: 1.2; }
+  .hm-portal-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: .04em;
+    color: #65dec6;
+    white-space: nowrap;
+  }
+  .hm-portal-live::before { content: ""; width: 6px; height: 6px; background-color: currentColor; border-radius: 100%; }
+  .hm-portal-live[data-status="error"] { color: #ff9094; }
+  .hm-portal-live[data-status="warn"] { color: #ffca73; }
+  .hm-portal-nav.hm-seg-track {
+    border: none;
+    box-shadow: none;
+    background: transparent;
+    align-self: stretch;
+  }
+  .hm-portal-nav .hm-seg-option {
+    color: #b8ccdf;
+  }
+  .hm-portal-nav .hm-seg-option:hover { color: #fff; }
+  .hm-portal-nav .hm-seg-option[aria-checked="true"],
+  .hm-portal-nav .hm-seg-option[aria-checked="true"] svg { color: #ffce62; }
+  .hm-portal-nav .hm-seg-thumb { background: transparent; box-shadow: none; }
+  .hm-portal-nav .hm-seg-thumb::after {
+    content: "";
+    position: absolute;
+    inset: auto 10px 0;
+    height: 3px;
+    background: #ffbf36;
+    border-radius: 3px 3px 0 0;
+  }
+  .hm-portal-actions { display: flex; align-items: center; flex: none; margin-left: auto; gap: 10px; }
+  .hm-portal-actions .hm-control {
+    color: #eff4fc;
+    background: #ffffff0a;
+    border-color: #ffffff2b;
+    box-shadow: none;
+  }
+  .hm-portal-actions .hm-control:hover:not(:disabled,:active) {
+    background: #ffffff1c;
+    color: white;
+    border-color: #ffffff44;
+  }
+  .hm-portal-muted { color: var(--hm-muted); }
+  .hm-portal-stats { font-size: 12px; margin-right: 6px; color: #c2d2e3; }
+  @media (max-width: 767px) {
+    .hm-portal[data-tabs] {
+      --hm-topbar-h: 96px;
+      --hm-sticky-top: calc(var(--hm-topbar-h) + var(--hm-safe-t));
+    }
+    .hm-portal-line {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: 54px auto;
+      gap: 0 12px;
+    }
+    .hm-portal-brand { gap: 7px; }
+    .hm-portal-brand h1 { font-size: 17px; }
+    .hm-portal-nav.hm-seg-track { grid-row: 2; grid-column: 1 / -1; }
+    .hm-portal-nav .hm-seg-thumb::after { inset-inline: 12%; }
+    .hm-portal-actions { gap: 6px; }
+  }
+}
+
+/* 分段组件默认定高。门户导航随页眉填满高度，底边指示器与页眉对齐。 */
+@layer utilities {
+  .hm-portal-nav.hm-seg-track { height: auto; padding: 0; gap: 4px; }
+  .hm-portal-nav .hm-seg-option { font-size: 14px; font-weight: 550; padding-inline: 16px; }
+  @media (max-width: 1023px) {
+    .hm-portal-nav .hm-seg-option { font-size: 13px; padding-inline: 10px; }
+  }
+  @media (max-width: 767px) {
+    .hm-portal-nav .hm-seg-option { padding-inline: 2px; flex: 1 1 0; }
+  }
+}

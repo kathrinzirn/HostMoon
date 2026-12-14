@@ -1,0 +1,13 @@
+[
+  "internal/server/domain/backbone.go",
+  "internal/server/domain/bandwidth.go",
+  "internal/server/domain/link_health.go",
+  "internal/server/domain/mesh.go",
+  "internal/server/domain/mesh_policy.go",
+  "internal/server/domain/net_health_alert.go",
+  "internal/server/domain/network_*.go",
+  "internal/server/domain/probe_schedule.go",
+  "internal/server/domain/public_network*.go",
+  "internal/server/domain/relay_routes.go",
+  "internal/server/nettrace/"
+]

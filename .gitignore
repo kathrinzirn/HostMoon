@@ -1,0 +1,39 @@
+# 编译产物与运行时数据
+/dist/
+/.build/
+/data/
+/deploy/docker/data/
+/deploy/docker/dist/
+/deploy/docker/backups/
+/backups/
+/releases/
+bootstrap-admin.txt
+.bootstrap-admin-*
+*.db-journal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db.bak
+*.db.backup
+*.db
+*.db-wal
+*.db-shm
+
+# 前端依赖与构建缓存
+web/node_modules/
+web/.vite/
+web/dist/
+*.tsbuildinfo
+internal/server/webembed/dist/*
+!internal/server/webembed/dist/.gitkeep
+
+# 敏感配置与密钥
+.env
+.env.*
+*.pem
+*.key
+
+# 系统临时文件
+.DS_Store
+*.log
+

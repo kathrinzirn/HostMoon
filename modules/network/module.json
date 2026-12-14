@@ -1,0 +1,9 @@
+{
+  "title": "全球网络",
+  "npm": [
+    "world-atlas",
+    "topojson-client",
+    "@types/topojson-client"
+  ],
+  "agent": true
+}

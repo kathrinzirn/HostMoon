@@ -1,0 +1,115 @@
+# HostMoon MCP guide
+
+[简体中文](MCP-GUIDE.md) · English
+
+## Connect a client
+
+1. Go to **System settings → Access policy → MCP access restrictions** (系统设置 → 访问安全策略 → MCP 访问限制). Allow the client’s source IP and click **Save access policy** (保存访问策略).
+2. Under **System settings → MCP** (系统设置 → MCP), enter a token name and choose its scope, expiration, and host restrictions. Click **Create token** (创建 Token). HostMoon shows the token only once. Before you leave the page, click **Copy JSON** (复制 JSON) under **Client configuration** (接入配置) and save the configuration securely.
+3. Import the configuration into your client. Once connected, use `tools/list` to see the available tools and call `host_list` to check which hosts the token can access.
+
+For manual setup, select Streamable HTTP, enter your endpoint URL (for example, `https://ops.example.com/mcp`), and set the `Authorization: Bearer <token>` request header.
+
+The server listens on `127.0.0.1:18931` by default. If you use a reverse proxy or require ML-KEM key exchange, see [Network and privacy](DEPLOYMENT.en.md#network-and-privacy).
+
+The same access rules apply to `/mcp` and the event stream at `/events/stream`.
+
+- By default, MCP uses its own allowlist and skips the allowlist check if the list is empty. If MCP shares the admin allowlist, that list must contain at least one entry. If you combine both lists, the source IP must match an entry on either list.
+- When public access is off, only the configured private networks can connect. If you enable **Allow only managed node IPs** (仅允许已纳管节点 IP 访问), the source IP must also match the egress IP of an online node’s control connection.
+
+## Tool reference
+
+The three permission levels, from lowest to highest, are Read-only (`read_only`), Operator (`ops_standard`), and Admin (`admin_full`). **Global** means the token must have no host or tag restrictions.
+
+For tools with multiple actions, set `action` to the operation you want. For a single host, call `host_list` and pass the corresponding `host_id`. To see all parameters, call `tools/list` and check the tool’s `inputSchema`.
+
+### Hosts and groups
+
+| Tool | Minimum access | Usage and actions |
+|---|---|---|
+| `fleet_overview` | Read-only | Check fleet health, online status, traffic, and alerts. |
+| `host_list` | Read-only | List hosts and filter by `region` or `tag`. |
+| `host_get` | Read-only | View host configuration, version, latest metrics, billing, and 95th-percentile bandwidth. |
+| `host_nics` | Read-only | List network interfaces and identify the primary interface. Pass `refresh=true` to refresh immediately. |
+| `host_create` | Global Admin | Supply a `name` to create a host. Set `kind` to `agent` or `passive`. |
+| `host_update` | Admin | Update the configuration with `patch`. Reading or changing Direct SSH settings requires Global Admin access. |
+| `host_delete` | Admin | Revoke the certificate and delete the host. Pass `purge_metrics=true` to delete its metrics too. |
+| `host_install_cmd` | Admin | Reissue a one-time installation token and get the install and uninstall commands. |
+| `host_self_uninstall` | Admin | Uninstall the agent and revoke its certificate. Pass `purge=true` to remove the binary, configuration, and certificates. Check for `cleanup_status=completed` to confirm cleanup. |
+| `host_upgrade` | Admin | Upgrade an online node. Check for `online_confirmed=true` to confirm the new version is online. |
+| `host_upgrade_all` | Global Admin | Upgrade online nodes in bulk. If `migration_required=true`, [migrate the existing configuration](MODULES.en.md#switching-modules) first. |
+| `folder_manage` | Read-only | `list`. Global Operators can also use `upsert` and `delete`. |
+
+<!-- hm:if network -->
+### Network monitoring and diagnostics
+
+| Tool | Minimum access | Usage and actions |
+|---|---|---|
+| `network_overview` | Read-only | View network topology and node rankings. |
+| `network_backbone` | Read-only | View the backbone interconnection matrix and city topology. |
+| `network_series` | Read-only | Use `single` or `batch` to query latency and packet loss. Pass up to 48 entries in `items`. |
+| `network_diagnose_now` | Read-only | Run a probe immediately with `source_host_id` and `target_host_id`. Optionally specify `relay_host_id`. |
+| `network_probe_manage` | Read-only | `list`. Pass `source_host_id` and `include_schedule=true` to view the probe schedule. |
+| `network_probe_manage` | Operator | `upsert`, `delete`, `apply_china_isp`, `enable_host_tcp_mesh`. To delete targets, pass one `target_id` or up to 500 `target_ids`. |
+| `network_probe_manage` | Global Operator | `sync_mesh`. Only `reconcile=true` removes automatically created targets that fall outside the policy or exceed the budget. |
+| `network_bandwidth_manage` | Operator | `start`, `get`, `cancel`. Pass `test_id` to check or cancel a test. |
+| `network_relay_manage` | Read-only | `list`, `evaluate`. Operators can also use `upsert` and `delete`. |
+| `network_trace_manage` | Read-only | `list_latest`, `history`, `nodes_status`, `list_geo_overrides`, `get_settings` |
+| `network_trace_manage` | Operator | `run`. Global Operators can also use `upsert_geo_override` and `delete_geo_override`. |
+| `network_trace_manage` | Global Admin | `set_settings`, `test_v4_token` |
+| `system_settings_manage` | Read-only | `get_network_probe_settings`. Global Admins can also use `set_network_probe_settings`. |
+| `public_portal_query` | Read-only | `network`, `network_series`. For batch queries, pass up to 48 entries in `items`. |
+
+When adding or editing an external target with `upsert`, specify `target.target_addr`. TCP and TLS also require `target.target_port` (1–65535). ICMP needs no port.
+
+**China ISP targets** start empty. Use `system_info_query` with `geo_catalog` to look up provinces, cities, and IATA codes in `china_probe_cities`. Only Global Admins can view the template (`china_isp`) or replace it with `set_network_probe_settings` by passing `payload.china_isp_targets`. Omit the array to keep the targets or pass `[]` to clear them. Before the first save, `china_isp_configured` is `false`.
+
+Each entry requires an `iata` code from the catalog, `isp` (`电信`, `联通`, `移动`, `教育网`), `family` (`ipv4`, `ipv6`), `address` (a domain name or an IP of the specified family), and `tcp_port` (1–65535). Configure only the routes you need, with one entry per city, ISP, and address family combination.
+
+Operators can use `apply_china_isp` with `source_host_id` to apply the template to an authorized host. Applying an empty template removes targets managed by the template on that host. The response reports counts in `added`, `updated`, and `removed`.
+
+<!-- hm:end -->
+### Metrics, storage, and backups
+
+| Tool | Minimum access | Usage and actions |
+|---|---|---|
+| `metric_host_series` | Read-only | Query historical metrics with `hours` or a range defined by `from_ms` and `to_ms`. Use `include_summary` and `include_timeline` to include a summary and timeline. |
+| `metric_purge` | Admin | Use `older_than_days` to delete metrics older than a given number of days, or `purge_all=true` to delete all metrics. |
+| `storage_retention_manage` | Read-only | `get_usage`, `get_host_retention`. Global Read-only access also allows `get_retention`. |
+| `storage_retention_manage` | Admin | `set_host_retention` requires `host_id` and `policy`. |
+| `storage_retention_manage` | Global Admin | `set_retention`, `enforce_retention`, `backup_meta`. Resume a backup download with `snapshot_id` and `offset`, or pass `output_path` to save it on the control plane. |
+
+### Commands, files, and run history
+
+| Tool | Minimum access | Usage and actions |
+|---|---|---|
+| `exec_command` | Operator | Pass a shell or Python script in `script` and use `wait_seconds` to wait for the result. |
+| `file_transfer` | Operator | Transfer files between hosts with `source_host_id`, `source_path`, `destination_host_id`, and `destination_path`. |
+| `host_file` | Operator | Specify a `path` for `stat`, `list`, `read`, `write`, `mkdir`, or `delete`. |
+| `run_query` | Read-only | `list`, `get`. Operators can specify a `run_id` for `cancel`, `redispatch`, or `reconcile`. Omit `resolution` during reconciliation to check only for a missing receipt. |
+
+When reading a file or downloading an agent binary in chunks, start at `offset=0`. To resume, use the previous response’s `next_offset` as `offset` and the first chunk’s `file_sha256` as `expected_sha256`. Verify each chunk’s `chunk_sha256` and the SHA-256 hash of the complete file. For chunked writes, set `stage` to `begin`, `append`, and `commit` in order. Use `abort` to cancel.
+
+### Alerts, identity, and system settings
+
+| Tool | Minimum access | Usage and actions |
+|---|---|---|
+| `incident_context` | Read-only | Pass `incident_id` to view alert details, host metrics, and recent runs. |
+| `alert_manage` | Read-only | `list_rules`, `preview_rule`, `list_incidents` |
+| `alert_manage` | Operator | `upsert_rule`, `delete_rule`, `ack_incident` |
+| `alert_manage` | Global Admin | `list_channels`, `upsert_channel`, `delete_channel`, `test_channel`. Supply credentials again when changing the delivery address or authorization scope. |
+| `auth_security_manage` | Read-only | `whoami`, `passkey_status` |
+| `auth_security_manage` | Global Admin | `list_passkeys`, `delete_passkey`, `revoke_web_sessions`, `change_password`, `disable_password` |
+| `direct_ssh_manage` | Global Admin | `get_settings`, `update_settings`, `issue_grant`, `get_grant`, `list_connections`, `revoke_connection`, `migrate_policy`, `batch_enable`, `exec_ssh`, `open_session`, `session_io`, `close_session` |
+| `system_settings_manage` | Admin | `create_token` can only issue tokens within the caller’s access scope. |
+| `system_settings_manage` | Global Admin | `get_access_policy`, `set_access_policy`, `get_public_portal`, `set_public_portal`, `list_tokens`, `revoke_token`, `list_audits` |
+| `public_portal_query` | Read-only | `overview` and `summary` return sanitized public dashboard data. |
+| `system_info_query` | Read-only | `healthz`, `system_info`, `geo_catalog`, `bootstrap_install_script`, `bootstrap_binary_info`, `poll_events` |
+
+<!-- hm:if webssh -->
+Global Admins can use `direct_ssh_manage` with `list_web_sessions` and `close_web_session` to view and close browser terminal sessions.
+
+<!-- hm:end -->
+- To save public dashboard changes, send a `payload` containing the `projection_version` you just read and the fields you changed. If the versions conflict, fetch the settings again.
+- To download an agent binary, pass `os`, `arch`, and `include_content=true`.
+- To subscribe to events, use `poll_events` with `wait_seconds` to wait for new events. Pass the previous response’s `next_cursor` or `last_event_id` as `after_event_id`. If you connect directly to `/events/stream`, use `Last-Event-ID` to resume.

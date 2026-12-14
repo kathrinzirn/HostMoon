@@ -1,0 +1,25 @@
+{
+  "Apache-2.0": ["github.com/google/go-tpm"],
+  "MPL-2.0": ["github.com/hashicorp/yamux"],
+  "BSD-3-Clause, ISC (crypto/secp256k1), BSD-2-Clause (revoke)": ["github.com/go-webauthn/x"],
+  "BSD-2-Clause": ["github.com/pkg/sftp"],
+  "BSD-3-Clause": [
+    "github.com/cloudflare/circl", "github.com/go-webauthn/webauthn",
+    "github.com/google/uuid", "github.com/kr/fs",
+    "github.com/remyoudompheng/bigfft", "github.com/wlynxg/anet",
+    "golang.org/x/crypto", "golang.org/x/net", "golang.org/x/sys", "golang.org/x/time",
+    "modernc.org/libc", "modernc.org/mathutil", "modernc.org/memory", "modernc.org/sqlite"
+  ],
+  "MIT": [
+    "github.com/dustin/go-humanize", "github.com/fxamacker/cbor/v2",
+    "github.com/go-viper/mapstructure/v2", "github.com/golang-jwt/jwt/v5",
+    "github.com/mattn/go-isatty", "github.com/ncruces/go-strftime", "github.com/philhofer/fwd",
+    "github.com/pion/datachannel", "github.com/pion/dtls/v3", "github.com/pion/ice/v4",
+    "github.com/pion/interceptor", "github.com/pion/logging", "github.com/pion/mdns/v2",
+    "github.com/pion/randutil", "github.com/pion/rtcp", "github.com/pion/rtp",
+    "github.com/pion/sctp", "github.com/pion/sdp/v3", "github.com/pion/srtp/v3",
+    "github.com/pion/stun/v4", "github.com/pion/transport/v5", "github.com/pion/turn/v5",
+    "github.com/pion/webrtc/v4", "github.com/robfig/cron/v3", "github.com/tinylib/msgp",
+    "github.com/x448/float16"
+  ]
+}

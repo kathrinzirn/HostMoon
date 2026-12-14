@@ -1,0 +1,202 @@
+@layer components {
+  .hm-globe-strip {
+    background-color: var(--hm-chrome);
+    border: 1px solid var(--hm-border);
+    border-radius: 12px;
+    box-shadow: var(--hm-shadow);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .hm-hop-row { transition: background-color 120ms; }
+  .hm-hop-row:hover { background-color: var(--hm-accent-soft); }
+}
+
+@keyframes hm-china-src-fade-a {
+  0% {
+    opacity: 0.62;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes hm-china-src-fade-b {
+  0% {
+    opacity: 0.62;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.hm-china-src-fade-a {
+  animation: hm-china-src-fade-a 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hm-china-src-fade-b {
+  animation: hm-china-src-fade-b 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-china-src-fade-a,
+  .hm-china-src-fade-b {
+    animation: none !important;
+  }
+}
+
+[data-globe-window-fullscreen] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  color: var(--hm-text);
+  background: var(--hm-bg);
+  isolation: isolate;
+}
+[data-globe-window-fullscreen] > .hm-globe-window-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: size;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+/* Use the actual page offset; keep a usable map if earlier content pushes it below the fold. */
+.hm-viewport-globe {
+  isolation: isolate;
+  --hm-globe-stage-height: max(min(160px, 30dvh), calc(100dvh - var(--hm-globe-page-offset, 0px) - var(--hm-globe-bottom-reserve, var(--hm-safe-b)) - 8px));
+}
+@media (max-width: 767px) {
+  .hm-network-layout { --hm-globe-bottom-reserve: var(--hm-bottom-inset); }
+}
+.hm-global-globe-stage, .hm-china-globe-stage, .hm-relay-globe-stage {
+  height: var(--hm-globe-stage-height);
+}
+[data-globe-window-fullscreen] { --hm-globe-stage-height: 100cqh; }
+:is(.hm-global-globe-stage, .hm-china-globe-stage)[data-stacked-trend] {
+  height: min(var(--hm-globe-stage-height), 50dvh);
+}
+
+/* 当前观测源的名称在横滑条内截断，分组菜单仍可查看全名。 */
+.hm-source-strip { scroll-padding-inline: 20px; }
+.hm-source-strip > button { max-width: max(100px, calc(100% - 36px)); }
+.hm-source-strip > button > :last-child:not(:first-child) { flex-shrink: 0; }
+
+/* 入境城市并排比较时让线路名、路径换行，避免两个值挤在同一半行。 */
+.hm-route-cell .hm-route-reading { flex-wrap: wrap; }
+.hm-route-cell .hm-route-reading > div:last-child {
+  flex-wrap: wrap;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+@container card (245px <= width < 465px) {
+  .hm-route-cell .hm-route-path {
+    justify-content: center;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .hm-route-cell .hm-route-path > * { max-width: 100%; }
+  .hm-route-cell .hm-route-path > span { text-align: center; }
+}
+@container card (245px <= width < 372px) {
+  .hm-route-cell .hm-route-reading {
+    align-items: center;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .hm-route-cell .hm-route-reading > div:last-child { justify-content: center; }
+}
+
+/* Keep the control groups and the independently scrollable source strip inside the globe. */
+.hm-globe-control-actions { margin-left: auto; }
+@container globe-tools (max-width: 760px) {
+  .hm-globe-control-actions { margin-left: 0; }
+}
+@container globe-tools (max-width: 480px) {
+  .hm-globe-navigation {
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  .hm-globe-navigation :is([role="tab"], [role="radio"]) { padding-inline: 6px; }
+  .hm-globe-control-actions [role="radio"] { padding-inline: 5px; }
+}
+
+/* Keep the network switcher next to the page title; search yields space before the tabs do. */
+.hm-network-layout :is(.hm-header-title, .hm-header-actions) { flex: 0 0 auto; }
+.hm-network-layout .hm-header-search { flex: 0 1 200px; min-width: 40px; }
+@container topbar (max-width: 799px) {
+  .hm-network-layout .hm-header-search { flex: 0 0 40px; }
+  .hm-network-layout .hm-header-search :is(.hm-search-label, .hm-search-shortcut) { display: none; }
+}
+
+/* 四网运营商轮换同源进度条（竖条 scaleY / 窄屏与顶部胶囊 scaleX） */
+@keyframes hm-isp-progress-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes hm-isp-progress-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* critical 链路状态点极克制 2s 柔雾呼吸环 */
+@keyframes hm-health-dot-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.hm-isp-progress-y {
+  transform-origin: top center;
+  will-change: transform;
+  animation-name: hm-isp-progress-y;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+.hm-isp-progress-x {
+  transform-origin: left center;
+  will-change: transform;
+  animation-name: hm-isp-progress-x;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+.hm-health-dot-ring {
+  animation: hm-health-dot-ring 2s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-isp-progress-y {
+    animation: none !important;
+    transform: scaleY(1);
+    opacity: 0.72;
+  }
+  .hm-isp-progress-x {
+    animation: none !important;
+    transform: scaleX(1);
+    opacity: 0.72;
+  }
+  .hm-health-dot-ring {
+    animation: none !important;
+    transform: scale(1.18);
+    opacity: 0.24;
+  }
+}

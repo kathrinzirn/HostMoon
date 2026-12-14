@@ -1,0 +1,27 @@
+@layer components {
+  .hm-webssh-root {
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  .hm-webssh-xterm .xterm {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .hm-webssh-xterm .xterm-viewport {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 强制隐藏输入代理框保持 16px 字号，彻底避免 iOS Safari 聚焦终端时自动放大整页 */
+  .hm-webssh-xterm .xterm-helper-textarea,
+  .hm-webssh-helper-textarea {
+    font-size: 16px !important;
+    line-height: 1 !important;
+    -webkit-text-size-adjust: 100% !important;
+    touch-action: manipulation;
+  }
+}

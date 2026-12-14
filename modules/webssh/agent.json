@@ -1,0 +1,6 @@
+[
+  "cmd/hostmoon-agent/webssh.go",
+  "internal/agent/directssh/webrtc_*.go",
+  "internal/server/agentgw/webssh.go",
+  "pkg/protocol/webssh.go"
+]

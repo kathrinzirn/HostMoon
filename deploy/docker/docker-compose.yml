@@ -1,0 +1,57 @@
+services:
+  hostmoon-server:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.server
+    image: hostmoon-server:${HOSTMOON_VERSION:-1.4.23-core-mcp-network-webssh}
+    container_name: hostmoon-server
+    restart: unless-stopped
+    # 使用 host 网络：
+    # 1. 所有 HTTP 端口 严格仅监听宿主机 127.0.0.1，直接匹配 TrustedProxies=["127.0.0.1","::1"]
+    # 2. :18444 双栈直通 Agent mTLS 网关，无 Docker NAT 失真，真实保留 IPv4/IPv6 来源 IP
+    network_mode: host
+    ulimits:
+      nofile:
+        soft: 16384
+        hard: 16384
+    environment:
+      TZ: Asia/Shanghai
+      HOSTMOON_GEOIP_PROVIDERS: "${HOSTMOON_GEOIP_PROVIDERS:-off}"
+      HOSTMOON_DATA_DIR: /var/lib/hostmoon
+      HOSTMOON_BIN_DIR: /opt/hostmoon/dist
+      HOSTMOON_VERIFY_AGENTS: "true"
+      HOSTMOON_AGENT_LISTEN: ":18444"
+      HOSTMOON_ADMIN_LISTEN: "127.0.0.1:18930"
+# hm:if mcp
+      HOSTMOON_MCP_LISTEN: "127.0.0.1:18931"
+# hm:end
+      HOSTMOON_PUBLIC_LISTEN: "127.0.0.1:18932"
+      HOSTMOON_CONTROL_URL: "${HOSTMOON_CONTROL_URL:-https://ops.example.com}"
+# hm:if mcp
+      HOSTMOON_MCP_URL: "${HOSTMOON_MCP_URL:-https://ops.example.com/mcp}"
+# hm:end
+      HOSTMOON_AGENT_ADDR: "${HOSTMOON_AGENT_ADDR:-panel.example.com:18444}"
+      HOSTMOON_SERVER_SANS: "${HOSTMOON_SERVER_SANS:-panel.example.com,ops.example.com,127.0.0.1,localhost}"
+    volumes:
+      # 保持既有数据目录。首次启动前创建目录并赋予 UID 10001 读写权限。
+      - type: bind
+        source: ${HOSTMOON_HOST_DATA_DIR:-./data}
+        target: /var/lib/hostmoon
+        bind:
+          create_host_path: false
+      # 默认直接使用项目根目录 make agents 生成的文件。
+      - type: bind
+        source: ${HOSTMOON_HOST_DIST_DIR:-../../dist}
+        target: /opt/hostmoon/dist
+        read_only: true
+        bind:
+          create_host_path: false
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"

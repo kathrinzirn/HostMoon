@@ -1,0 +1,14 @@
+[
+  "internal/server/alerting/advanced.go",
+  "internal/server/alerting/net_health.go",
+  "internal/server/alerting/network.go",
+  "internal/server/alerting/preview_network.go",
+  "internal/server/storage/meta_network.go",
+  "internal/server/storage/meta_relay_manage.go",
+  "internal/server/storage/meta_traces.go",
+  "pkg/model/bandwidth.go",
+  "pkg/model/net_trace.go",
+  "pkg/model/network_health.go",
+  "pkg/model/network_public.go",
+  "pkg/model/probe_schedule.go"
+]

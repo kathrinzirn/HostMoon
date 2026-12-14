@@ -1,0 +1,844 @@
+@import "tailwindcss";
+@import "./shell.css";
+/* hm:if network */
+@import "./components/network/network.css";
+/* hm:end */
+/* hm:if webssh */
+@import "./components/webssh/webssh.css";
+/* hm:end */
+
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant mobile (@media (max-width: 767px));
+
+/* 精确排除零直接/间接运行时引用的 23 个 liquid-glass 官方文件（经 TS AST 依赖图核验），避免 Tailwind v4 扫描生成冗余工具类与 data-[*] 变体（保留 13 个活跃动态引用文件：dom-snapshot/engine/glass-button/glass-card/glass-dialog/glass-gather/glass-layer/glass-search/glass-slide-to-confirm/glass-sweep/glass-toast/glass-wave-model/glass-wave-renderer） */
+@source not "./components/liquid-glass/glass-accordion.tsx";
+@source not "./components/liquid-glass/glass-action-button.tsx";
+@source not "./components/liquid-glass/glass-badge.tsx";
+@source not "./components/liquid-glass/glass-button-group.tsx";
+@source not "./components/liquid-glass/glass-dropdown-menu.tsx";
+@source not "./components/liquid-glass/glass-input.tsx";
+@source not "./components/liquid-glass/glass-lens.tsx";
+@source not "./components/liquid-glass/glass-menu.tsx";
+@source not "./components/liquid-glass/glass-popover.tsx";
+@source not "./components/liquid-glass/glass-popup.tsx";
+@source not "./components/liquid-glass/glass-select.tsx";
+@source not "./components/liquid-glass/glass-tabs.tsx";
+@source not "./components/liquid-glass/index.ts";
+@source not "./components/liquid-glass/controls/Checkbox.tsx";
+@source not "./components/liquid-glass/controls/Icon.tsx";
+@source not "./components/liquid-glass/controls/RangeSlider.tsx";
+@source not "./components/liquid-glass/controls/Switch.tsx";
+@source not "./components/liquid-glass/controls/shared.ts";
+@source not "./components/liquid-glass/controls/glass/draw.ts";
+@source not "./components/liquid-glass/controls/glass/physics.ts";
+@source not "./components/liquid-glass/controls/glass/runtime.ts";
+@source not "./components/liquid-glass/controls/glass/tokens.ts";
+@source not "./components/liquid-glass/controls/glass/useGlassCanvas.ts";
+
+/* 守夜猫的墨蓝与月色只承担品牌和主操作。链路与告警各用独立的语义色。 */
+@theme inline {
+  --color-hm-ink: var(--hm-ink);
+  --color-hm-gold: var(--hm-gold);
+  --color-hm-gold-text: var(--hm-gold-text);
+  --color-hm-accent: var(--hm-accent);
+  --color-hm-focus: var(--hm-focus);
+  --color-hm-ok: var(--hm-ok);
+  --color-hm-warn: var(--hm-warn);
+  --color-hm-error: var(--hm-error);
+  --color-hm-violet: var(--hm-violet);
+  --color-hm-positive: var(--hm-positive);
+  --color-hm-negative: var(--hm-negative);
+  --color-hm-caution: var(--hm-caution);
+  --color-hm-danger: var(--hm-danger);
+}
+
+@layer base {
+  :root {
+    --hm-ink: #0e2139;
+    --hm-bg-canvas: none;
+    --hm-seg-active-shadow: 0 1px 3px rgb(14 33 57 / 12%), 0 0 0 1px rgb(14 33 57 / 5%);
+    --hm-seg-text: var(--hm-muted);
+    --hm-seg-text-hover: var(--hm-text);
+    --hm-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+    --hm-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", system-ui, sans-serif;
+    --hm-font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --hm-safe-t: env(safe-area-inset-top, 0px);
+    --hm-safe-b: env(safe-area-inset-bottom, 0px);
+    --hm-safe-l: env(safe-area-inset-left, 0px);
+    --hm-safe-r: env(safe-area-inset-right, 0px);
+    --hm-mobile-inset-l: max(14px, var(--hm-safe-l));
+    --hm-mobile-inset-r: max(14px, var(--hm-safe-r));
+    --hm-topbar-h: 68px;
+    --hm-tabbar-h: 0px;
+    --hm-sticky-top: calc(var(--hm-topbar-h) + var(--hm-safe-t));
+    --hm-bottom-inset: calc(var(--hm-tabbar-h) + var(--hm-safe-b));
+    --hm-radius: 16px;
+    --hm-control-radius: 10px;
+  }
+
+  :root, .dark, [data-theme="dark"] {
+    color-scheme: dark;
+    --hm-bg: #091523;
+    --hm-surface-solid: #102238;
+    --hm-surface: #102238;
+    --hm-surface-elevated: #162b43;
+    --hm-surface-2: #182e46;
+    --hm-surface-3: #203b56;
+    --hm-chrome: rgb(12 28 46 / 94%);
+    --hm-panel-alt: #0e1e31;
+    --hm-field: #0b1c2f;
+    --hm-border: #263c54;
+    --hm-border-strong: #3e5670;
+    --hm-text: #eff4fc;
+    --hm-text-secondary: #c7d7e8;
+    --hm-muted: #9fb2c7;
+    --hm-gold: #ffca4d;
+    --hm-gold-text: #ffd373;
+    --hm-selected: #3b352a;
+    --hm-seg-active-bg: #30465e;
+    --hm-accent: #8ec9f2;
+    --hm-accent-soft: rgb(111 187 236 / 13%);
+    --hm-focus: #ffc759;
+    --hm-meter: #7aaed1;
+    --hm-ok: #58d9ba;
+    --hm-warn: #ffb278;
+    --hm-error: #ff9094;
+    --hm-violet: #bcb0fa;
+    --hm-positive: #32c5a5;
+    --hm-caution: #ff9d5b;
+    --hm-negative: #ff747a;
+    --hm-danger: #ca394e;
+    --hm-highlight-top: inset 0 1px 0 rgb(255 255 255 / 4%);
+    --hm-shadow: 0 2px 5px rgb(1 9 17 / 9%);
+    --hm-shadow-hover: 0 5px 16px rgb(1 9 17 / 20%);
+    --hm-shadow-float: 0 18px 48px -12px rgb(0 5 13 / 52%), 0 4px 14px rgb(0 5 13 / 16%);
+    --glass-tint: #102238;
+  }
+
+  .light, [data-theme="light"] {
+    color-scheme: light;
+    --hm-bg: #f3f6fa;
+    --hm-surface-solid: #fff;
+    --hm-surface: #fff;
+    --hm-surface-elevated: #fff;
+    --hm-surface-2: #f1f5f9;
+    --hm-surface-3: #e7eef6;
+    --hm-chrome: rgb(255 255 255 / 94%);
+    --hm-panel-alt: #f8fafc;
+    --hm-field: #fff;
+    --hm-border: #dfe6ef;
+    --hm-border-strong: #c7d3e1;
+    --hm-text: #0e2139;
+    --hm-text-secondary: #324961;
+    --hm-muted: #596e86;
+    --hm-gold: #ffb20a;
+    --hm-gold-text: #875506;
+    --hm-selected: #fff3d3;
+    --hm-seg-active-bg: #fff;
+    --hm-accent: #22608b;
+    --hm-accent-soft: rgb(37 112 162 / 9%);
+    --hm-focus: #256d9e;
+    --hm-meter: #527c9e;
+    --hm-ok: #087461;
+    --hm-warn: #a3460c;
+    --hm-error: #ba2a40;
+    --hm-violet: #6553ae;
+    --hm-positive: #119579;
+    --hm-caution: #d96924;
+    --hm-negative: #d63d54;
+    --hm-danger: #bd2e44;
+    --hm-highlight-top: inset 0 1px 0 rgb(255 255 255 / 60%);
+    --hm-shadow: 0 2px 4px rgb(14 33 57 / 3%);
+    --hm-shadow-hover: 0 5px 16px rgb(14 33 57 / 7%);
+    --hm-shadow-float: 0 18px 50px -12px rgb(14 33 57 / 18%), 0 4px 14px rgb(14 33 57 / 6%);
+    --glass-tint: #fff;
+  }
+
+  @media (max-width: 767px) {
+    :root {
+      --hm-topbar-h: 56px;
+      --hm-tabbar-h: 72px;
+      --hm-radius: 14px;
+    }
+  }
+  @media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+    :root { --hm-topbar-h: 46px; }
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-x: none;
+  }
+  html, body {
+    overflow-x: clip;
+    background-color: var(--hm-bg);
+    color: var(--hm-text);
+    font-family: var(--hm-font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection { background: color-mix(in srgb, var(--hm-gold) 38%, transparent); }
+  h1, h2, h3 { font-family: var(--hm-font-display); letter-spacing: -0.018em; }
+  code, pre, .font-mono { font-family: var(--hm-font-mono); }
+  table th { white-space: nowrap; }
+
+  @media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    select, textarea {
+      /* 防止 iOS 在输入时缩放视口。 */
+      font-size: 16px !important;
+    }
+  }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--hm-focus);
+    outline-offset: 2px;
+  }
+  :is(textarea, select, input:not([type="range"])):not([data-glass-host] *, [data-hm-glass-input] *):focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--hm-focus) 22%, transparent);
+  }
+}
+
+/* 布局与控件在 components 层，密集表格与小屏仍可按需调整尺寸。 */
+@layer components {
+  .hm-page-frame {
+    padding-inline: calc(max(0px, (100% - 1920px) / 2) + var(--hm-page-gutter, 1.375rem));
+  }
+  @media (min-width: 80rem) {
+    .hm-page-frame { --hm-page-gutter: 1.75rem; }
+  }
+  @media (min-width: 96rem) {
+    .hm-page-frame { --hm-page-gutter: 2rem; }
+  }
+  .hm-page-main { padding-top: 1.375rem; }
+  /* hm:if network */
+  .hm-network-layout .hm-page-main, .hm-globe-page { padding-top: .625rem; }
+  /* hm:end */
+  @media (max-width: 767px) {
+    .hm-page-frame, .hm-mobile-insets {
+      padding-left: var(--hm-mobile-inset-l);
+      padding-right: var(--hm-mobile-inset-r);
+    }
+    .hm-mobile-bleed {
+      margin-left: calc(-1 * var(--hm-mobile-inset-l));
+      margin-right: calc(-1 * var(--hm-mobile-inset-r));
+    }
+    .hm-page-main { padding-top: .875rem; }
+  }
+
+  .hm-card, .hm-kpi-shell {
+    background-color: var(--hm-surface-solid);
+    border: 1px solid var(--hm-border);
+    border-radius: var(--hm-radius);
+    box-shadow: var(--hm-shadow);
+  }
+  .hm-card-subtle, .hm-chart-card {
+    background-color: var(--hm-panel-alt);
+    border: 1px solid var(--hm-border);
+    border-radius: 11px;
+  }
+  .hm-kpi-shell {
+    min-width: 0;
+    --hm-band: var(--hm-accent);
+  }
+  .hm-kpi-shell[data-tone="green"] { --hm-band: var(--hm-ok); }
+  .hm-kpi-shell[data-tone="amber"] { --hm-band: var(--hm-warn); }
+  .hm-kpi-shell[data-tone="red"] { --hm-band: var(--hm-error); }
+  .hm-kpi-shell[data-tone="indigo"] { --hm-band: var(--hm-violet); }
+  .hm-kpi-body {
+    border-radius: inherit;
+    contain: layout style paint;
+    color: var(--hm-text);
+  }
+  .hm-kpi-body > :first-child > svg:last-child {
+    color: var(--hm-band);
+  }
+  .hm-card-interactive, .hm-kpi-shell-interactive {
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  }
+  @media (hover: hover) {
+    .hm-card-interactive:hover, .hm-kpi-shell-interactive:hover {
+      border-color: color-mix(in srgb, var(--hm-accent) 35%, var(--hm-border));
+      box-shadow: var(--hm-shadow-hover);
+    }
+  }
+
+  .hm-control, .hm-control-group, .hm-pill-btn {
+    background-color: var(--hm-surface-solid);
+    border: 1px solid var(--hm-border-strong);
+    color: var(--hm-text-secondary);
+    box-shadow: 0 1px 2px rgb(14 33 57 / 4%);
+  }
+  .hm-control-warn, .hm-control-danger, .hm-control-ok {
+    background-color: color-mix(in srgb, var(--hm-tone) 7%, var(--hm-surface-solid));
+    border: 1px solid color-mix(in srgb, var(--hm-tone) 24%, transparent);
+    color: var(--hm-tone);
+  }
+  .hm-control-warn { --hm-tone: var(--hm-warn); }
+  .hm-control-danger { --hm-tone: var(--hm-error); }
+  .hm-control-ok { --hm-tone: var(--hm-ok); }
+  .hm-control-tinted {
+    box-shadow: inset 0 0 0 1px rgb(14 33 57 / 6%), 0 2px 4px rgb(14 33 57 / 6%);
+  }
+  .hm-primary {
+    background-color: var(--hm-gold);
+    color: var(--hm-ink);
+    border-color: transparent;
+  }
+  .hm-primary:active:not(:disabled) { background-color: #efa51c; }
+
+  .hm-pill-btn:not(.hm-icon-btn) {
+    padding: 0.3125rem 0.75rem;
+    line-height: 1.3;
+  }
+  .hm-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    border-radius: 8px;
+    font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  .hm-pill-btn:disabled, .hm-input:disabled { opacity: .5; cursor: not-allowed; }
+  .hm-pill-btn-active {
+    background-color: var(--hm-selected);
+    border-color: color-mix(in srgb, var(--hm-gold) 65%, var(--hm-border));
+    color: var(--hm-gold-text);
+    font-weight: 600;
+  }
+  @media (hover: hover) {
+    :is(.hm-control,.hm-pill-btn:not(.hm-pill-btn-active,.hm-primary)):hover:not(:disabled,:active) {
+      background-color: var(--hm-surface-2);
+      border-color: color-mix(in srgb, var(--hm-muted) 55%, var(--hm-border));
+      color: var(--hm-text);
+    }
+    :is(.hm-control-warn,.hm-control-danger,.hm-control-ok):hover:not(:disabled) {
+      background-color: color-mix(in srgb, var(--hm-tone) 12%, var(--hm-surface-solid));
+    }
+    .hm-pill-btn-active:hover:not(:disabled) { border-color: var(--hm-gold); }
+    .hm-primary:hover:not(:disabled,:active) { background-color: #ffcf61; }
+    .hm-control-tinted:not(.hm-primary):hover:not(:disabled) { filter: brightness(1.06); }
+  }
+
+  .hm-input, .hm-field {
+    background-color: var(--hm-field);
+    border: 1px solid var(--hm-border-strong);
+    border-radius: var(--hm-control-radius);
+    color: var(--hm-text);
+    transition: background-color 150ms, border-color 150ms, box-shadow 150ms;
+  }
+  .hm-input::placeholder, .hm-field input::placeholder {
+    color: var(--hm-muted);
+    opacity: .88;
+  }
+  @media (hover: hover) {
+    .hm-input:hover:not(:disabled), .hm-field:hover:not(:has(input:disabled)) {
+      border-color: color-mix(in srgb, var(--hm-muted) 55%, var(--hm-border));
+    }
+  }
+  .hm-input:focus, .hm-field:focus-within, .hm-field-tinted:focus-within {
+    outline: none;
+    border-color: var(--hm-focus);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--hm-focus) 16%, transparent);
+  }
+  [data-hm-glass-input]:is([data-invalid],:has(input[aria-invalid="true"])) {
+    border-color: var(--hm-negative);
+    --hm-focus: var(--hm-negative);
+  }
+  .hm-seg-track {
+    background-color: var(--hm-surface-2);
+    border: 1px solid var(--hm-border);
+  }
+  .hm-seg-thumb {
+    background-color: var(--hm-seg-active-bg);
+    border-radius: 7px;
+    box-shadow: var(--hm-seg-active-shadow);
+  }
+  .hm-seg-option { color: var(--hm-muted); }
+  .hm-seg-option:hover, .hm-seg-option[aria-checked="true"] { color: var(--hm-text); }
+  .hm-seg-option[aria-checked="true"] svg { color: var(--hm-gold-text); }
+
+  .hm-glass-popover, .hm-dialog, .hm-floating-dock {
+    background-color: var(--hm-surface-solid);
+    border: 1px solid var(--hm-border);
+    color: var(--hm-text);
+    box-shadow: var(--hm-shadow-float);
+  }
+  .hm-drawer-aside { background-color: var(--hm-panel-alt); }
+  .hm-status-pill { display: inline-flex; }
+  .hm-chip-neutral {
+    background-color: var(--hm-surface-2);
+    color: var(--hm-text-secondary);
+    border-color: var(--hm-border);
+  }
+
+  .hm-table thead tr { background-color: var(--hm-panel-alt); }
+  .hm-table th {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--hm-muted);
+  }
+  .hm-table tbody tr { transition: background-color 120ms; }
+  @media (hover: hover) {
+    .hm-table tbody tr:hover { background-color: var(--hm-accent-soft); }
+  }
+  .hm-chrome-bar {
+    background-color: var(--hm-chrome);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    contain: layout style;
+  }
+  .hm-sticky-floating {
+    background-color: var(--hm-chrome);
+    border-color: var(--hm-border-strong);
+    box-shadow: var(--hm-shadow-float);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hm-card-interactive, .hm-kpi-shell-interactive, .hm-pill-btn, .hm-input, .hm-field {
+      transition: none;
+    }
+  }
+}
+
+/* Apple macOS Tahoe 轻量纯 CSS 滑块（供 GlassControls RangeSlider 默认模式使用） */
+.hm-range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--hm-slider-color, var(--hm-gold)) 0%,
+    var(--hm-slider-color, var(--hm-gold)) var(--hm-slider-pct, 0%),
+    rgba(255, 255, 255, 0.16) var(--hm-slider-pct, 0%),
+    rgba(255, 255, 255, 0.16) 100%
+  );
+  box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.28);
+}
+.light .hm-range-slider {
+  background: linear-gradient(
+    to right,
+    var(--hm-slider-color, var(--hm-gold)) 0%,
+    var(--hm-slider-color, var(--hm-gold)) var(--hm-slider-pct, 0%),
+    rgba(15, 23, 42, 0.12) var(--hm-slider-pct, 0%),
+    rgba(15, 23, 42, 0.12) 100%
+  );
+  box-shadow: inset 0 1px 1.5px rgba(15, 23, 42, 0.12);
+}
+.hm-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 15px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #ffffff 0%, #eff2f7 100%);
+  border: 0.5px solid rgba(15, 23, 42, 0.10);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 1px 3px rgba(15, 23, 42, 0.26),
+    0 2px 6px -2px rgba(15, 23, 42, 0.22);
+  transition: transform 140ms cubic-bezier(0.22, 1.12, 0.36, 1), box-shadow 140ms ease;
+}
+.hm-range-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.06);
+}
+.hm-range-slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 2px 8px rgba(15, 23, 42, 0.32);
+}
+.hm-range-slider::-moz-range-thumb {
+  width: 22px;
+  height: 15px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #ffffff 0%, #eff2f7 100%);
+  border: 0.5px solid rgba(15, 23, 42, 0.10);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 1px 3px rgba(15, 23, 42, 0.26),
+    0 2px 6px -2px rgba(15, 23, 42, 0.22);
+  transition: transform 140ms cubic-bezier(0.22, 1.12, 0.36, 1), box-shadow 140ms ease;
+}
+.hm-range-slider:focus-visible {
+  outline: 2px solid var(--hm-focus);
+  outline-offset: 4px;
+}
+
+/* 全站通用高性能列表虚拟光栅化工具类：视口外跳过 layout/paint，大幅降低长列表滚动与重排开销 */
+.hm-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 156px;
+  contain: layout style paint;
+}
+.hm-cv-card-sm {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+  contain: layout style paint;
+}
+.hm-cv-card-lg {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+  contain: layout style paint;
+}
+/* 不带 contain: paint，适合内部可能包含溢出绝对定位下拉菜单的卡片 */
+.hm-cv-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+.hm-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
+}
+
+/* 终端与日志控制台块：双主题保持深邃炭黑沉浸对比度，绝不被浅色通配层洗白 */
+.hm-terminal,
+.light .hm-terminal {
+  --hm-text: #e5e7eb;
+  --hm-text-secondary: #d1d5db;
+  --hm-muted: #9ca3af;
+  background-color: #0b0f18 !important;
+  color: #e5e7eb !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  border-radius: 14px;
+}
+
+/* 横向无滚动条可滑动容器 */
+@utility hm-scroll-x {
+  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 仅在还有内容可横滑的一侧渐隐。两端已完整露出时保留选中胶囊的轮廓。 */
+.hm-seg-more-left, .hm-seg-more-right {
+  mask-image: linear-gradient(to right, transparent, #000 var(--hm-fade-left, 0px),
+    #000 calc(100% - var(--hm-fade-right, 0px)), transparent);
+}
+.hm-seg-more-left { --hm-fade-left: 20px; }
+.hm-seg-more-right { --hm-fade-right: 20px; }
+
+/* 移动端/触屏标准图标热区按钮 */
+@utility hm-icon-btn {
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  @media (pointer: coarse) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* 浮层遮罩（Apple 柔和暗化 + 微模糊） */
+.hm-modal-backdrop {
+  background: rgb(2 10 21 / 58%);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.light .hm-modal-backdrop {
+  background: rgba(15, 23, 42, 0.24);
+}
+
+/* 浮层入场微弹性动画（Liquid Glass Dialog / Sheet 物理韵律） */
+@keyframes hm-dialog-rise {
+  from {
+    opacity: 0;
+    transform: scale(0.955);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes hm-drawer-slide {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes hm-sheet-rise {
+  from {
+    opacity: 0.6;
+    translate: 0 28px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.hm-anim-dialog {
+  animation: hm-dialog-rise 220ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+}
+.hm-anim-drawer {
+  animation: hm-drawer-slide 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.hm-anim-sheet {
+  /* 入场使用独立位移，transform 留给跟手拖动和释放后的回弹。 */
+  animation: hm-sheet-rise 240ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hm-kpi-shell-interactive,
+  .hm-anim-dialog,
+  .hm-anim-drawer,
+  .hm-anim-sheet {
+    animation: none;
+    transition: none;
+  }
+  .hm-kpi-shell-interactive:active {
+    scale: none;
+    transform: none;
+  }
+}
+
+/* Apple 原生风格滚动条 */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(142, 142, 147, 0.30);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(142, 142, 147, 0.52);
+}
+.light ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.16);
+}
+.light ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.30);
+}
+
+/* 防止普通紧凑按钮与胶囊标签汉字竖排折行（使用精确 class 匹配，零 [class*=] 子串扫描与祖先回溯） */
+button:not([data-glass-host]):not(.text-left):not(.whitespace-normal):not(.flex-col):not(.w-full),
+span.rounded-full:where(.px-1, .px-1\.5, .px-2, .px-2\.5, .px-3, .px-3\.5, .px-4):not(.whitespace-normal) {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 极简 Apple Shimmer 骨架屏与顶缘流光进度条 */
+@keyframes hm-shimmer-slide {
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+@keyframes hm-indeterminate-bar {
+  0% { transform: translateX(-100%) scaleX(0.32); }
+  50% { transform: translateX(30%) scaleX(0.62); }
+  100% { transform: translateX(220%) scaleX(0.32); }
+}
+@keyframes hm-fade-in-soft {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.hm-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+}
+.hm-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.1) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-100%, 0, 0);
+  will-change: transform;
+  animation: hm-shimmer-slide 1.5s ease-in-out infinite;
+}
+.light .hm-skeleton {
+  background: rgba(118, 118, 128, 0.08);
+}
+.light .hm-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(118, 118, 128, 0.14) 50%,
+    transparent 100%
+  );
+}
+
+.hm-loading-track {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--hm-surface-3);
+}
+.hm-loading-bar {
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  border-radius: 9999px;
+  background-color: var(--hm-gold);
+  transform-origin: left center;
+  animation: hm-indeterminate-bar 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.hm-loading-pill {
+  background-color: var(--hm-surface-solid);
+  border: 1px solid var(--hm-border);
+  color: var(--hm-text-secondary);
+  box-shadow: var(--hm-shadow);
+  animation: hm-fade-in-soft 140ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-skeleton::after {
+    animation: none;
+    display: none;
+  }
+  .hm-loading-bar {
+    animation: none;
+    width: 100%;
+    transform: none;
+    opacity: 0.45;
+  }
+}
+
+/* 浅色模式下调整文字和状态标签的对比度，保留深色终端样式。 */
+.light .text-slate-300:not(.hm-terminal):not(.hm-terminal *) {
+  color: #3a3a3c !important;
+}
+.light .text-slate-400:not(.hm-terminal):not(.hm-terminal *) {
+  color: #636366 !important;
+}
+.light .text-slate-500:not(.hm-terminal):not(.hm-terminal *) {
+  color: #6e6e73 !important;
+}
+
+/* 语义强调色阶（Apple System Light 高对比色值，最右侧为精确 class 哈希直达，排除 .hm-terminal 及其全部子元素） */
+.light .text-sky-300:not(.hm-terminal):not(.hm-terminal *),
+.light .text-sky-400:not(.hm-terminal):not(.hm-terminal *) {
+  color: var(--hm-accent) !important;
+}
+.light .text-emerald-400:not(.hm-terminal):not(.hm-terminal *) {
+  color: var(--hm-ok) !important;
+}
+.light .text-amber-300:not(.hm-terminal):not(.hm-terminal *),
+.light .text-amber-400:not(.hm-terminal):not(.hm-terminal *) {
+  color: var(--hm-warn) !important;
+}
+.light .text-rose-400:not(.hm-terminal):not(.hm-terminal *) {
+  color: var(--hm-error) !important;
+}
+
+.light .bg-sky-500\/15 {
+  background-color: var(--hm-accent-soft) !important;
+}
+.light .bg-emerald-500\/15 {
+  background-color: rgb(17 149 121 / 12%) !important;
+}
+.light .bg-amber-500\/15 {
+  background-color: rgba(255, 149, 0, 0.13) !important;
+}
+
+/* 实时数值变动动画：等宽数字防抖动 + 交替 keyframe 实现零 reflow 克制微亮反馈 */
+.hm-num-animating {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes hm-num-bump-a {
+  0% {
+    opacity: 0.66;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes hm-num-bump-b {
+  0% {
+    opacity: 0.66;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes hm-num-bump-subtle-a {
+  0% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes hm-num-bump-subtle-b {
+  0% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.hm-num-bump-a {
+  animation: hm-num-bump-a 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hm-num-bump-b {
+  animation: hm-num-bump-b 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hm-num-bump-subtle-a {
+  animation: hm-num-bump-subtle-a 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hm-num-bump-subtle-b {
+  animation: hm-num-bump-subtle-b 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-num-bump-a,
+  .hm-num-bump-b,
+  .hm-num-bump-subtle-a,
+  .hm-num-bump-subtle-b {
+    animation: none !important;
+  }
+}
+
+@layer components {
+  .hm-no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .hm-no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

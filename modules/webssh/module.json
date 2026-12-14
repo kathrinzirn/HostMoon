@@ -1,0 +1,7 @@
+{
+  "title": "WebSSH 工作台",
+  "npm": [
+    "@xterm/*"
+  ],
+  "agent": true
+}

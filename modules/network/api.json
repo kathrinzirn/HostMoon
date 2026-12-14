@@ -1,0 +1,8 @@
+[
+  "internal/server/api/bandwidth.go",
+  "internal/server/api/nettrace.go",
+  "internal/server/api/network.go",
+  "internal/server/api/relay_routes.go",
+  "internal/server/mcp/tools_network.go",
+  "internal/server/mcp/tools_network_ext.go"
+]
