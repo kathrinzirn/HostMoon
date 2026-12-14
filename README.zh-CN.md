@@ -29,6 +29,8 @@ make release
 
 [部署与升级](docs/DEPLOYMENT.md) · [按需构建](docs/MODULES.md)
 
+[编码 Agent 指南（英文）](docs/AGENT-GUIDE.md)
+
 ## License
 
 ```

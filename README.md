@@ -29,6 +29,8 @@ Find your initial credentials in `~/.local/share/hostmoon/bootstrap-admin.txt` a
 
 [Deployment and upgrades](docs/DEPLOYMENT.en.md) · [Build options](docs/MODULES.en.md)
 
+[Coding agent guide](docs/AGENT-GUIDE.md)
+
 ## License
 
 ```
