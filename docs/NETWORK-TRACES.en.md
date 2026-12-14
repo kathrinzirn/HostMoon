@@ -4,6 +4,12 @@
 
 Global Network traces both directions of a selected direct link. By default it uses TCP and each destination Agent’s inbound port. The four China networks keep their one-way traces from a monitoring node to a carrier target. A fresh installation starts with an empty selection. Scheduling, public egress tracing and both visitor hop views are off by default. Upgrades preserve existing selections, probes, schedules and published host lists.
 
+## Inspect a link on the global map
+
+Click a line or a destination on the globe to open link details. If several nodes share a city, choose a destination from the city menu. The global view is always available. Region shortcuts follow the points on the map. During the tour they follow the backbone topology. Once you select a source, they follow that source and its visible destinations.
+
+The **China ISP observation points** switch (中国四网观测点) in the upper right of the admin map starts off. Turn it on to see the current source’s paths to the four China networks. Managed hosts in the same cities stay visible when you turn it off. The switch affects only the current view. Probes and history collection continue unchanged.
+
 ## Select links around one node
 
 1. Open **Settings → Network and routing → Global Network** (系统设置 → 网络与路由 → 全球网络). Select a central node under 双向路由. From an individual link, use **全球网络 → 链路详情 → 双向路由 → 配置链路** to put that peer first.

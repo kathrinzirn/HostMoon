@@ -293,6 +293,16 @@ export function getActiveGlobeRegions<T>(
   return GLOBE_CONTINENT_REGIONS.map((m) => m.key).filter((k) => seen.has(k));
 }
 
+export function hasGlobeCoordinates({ lat, lon }: NodeContinentInput): boolean {
+  return typeof lat === 'number' && typeof lon === 'number' &&
+    Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat !== 0 || lon !== 0);
+}
+
+/** 只对实际绘制的节点提供定位，排除缺少有效坐标的地区。 */
+export function getGlobeFocusRegions(points: readonly NodeContinentInput[]) {
+  return getActiveGlobeRegions(points.filter(hasGlobeCoordinates), point => point);
+}
+
 export interface DefaultSourceCandidate {
   id: string;
   iata?: string | null;

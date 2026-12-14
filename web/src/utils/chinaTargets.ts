@@ -26,6 +26,26 @@ export interface DraftSlot {
 export type TargetDraft = Record<string, DraftSlot>;
 export const slotKey = (iata: string, isp: Carrier, family: Family) => [iata, isp, family].join('/');
 
+interface TargetLocation {
+  category?: string;
+  target_host_id?: string;
+  region?: string;
+}
+
+/** 与 model.IsChinaISPTarget 一致，国内的纳管主机和节点互测始终保留。 */
+export function isChinaISPTarget(target: TargetLocation): boolean {
+  const category = target.category?.trim().toLowerCase();
+  if (category === 'mesh' || target.target_host_id?.trim()) return false;
+  return category === 'china_isp' || target.region?.trim().toUpperCase() === 'CN';
+}
+
+/** 排名会根据 IATA 补全地区，优先按目标原始配置判断旧版 CN 线路。 */
+export function chinaPointMatcher(targets: readonly (TargetLocation & { id: string })[]) {
+  const configured = new Map(targets.map(t => [t.id, isChinaISPTarget(t)]));
+  return (line: TargetLocation & { target_id?: string }) =>
+    !line.target_host_id?.trim() && (configured.get(line.target_id ?? '') ?? isChinaISPTarget(line));
+}
+
 export function validProbeAddress(value: string, family: string, allowSingleLabel = false): boolean {
   const addr = value.trim().toLowerCase();
   if (addr.includes(':')) {

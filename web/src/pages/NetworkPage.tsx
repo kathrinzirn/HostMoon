@@ -1,6 +1,6 @@
 import { useChinaRouteSelection } from '../hooks/useChinaRouteSelection';
 import type { ChinaRouteRecord, ChinaChartRoute } from '../utils/chinaRouteSelection';
-import { validProbeAddress } from '../utils/chinaTargets';
+import { chinaPointMatcher, isChinaISPTarget, validProbeAddress } from '../utils/chinaTargets';
 import { chinaCity, chinaCityFromName } from '../utils/chinaCities';
 import { GlobePlaybackButton } from '../components/GlobePlaybackButton';
 import { GlobalMapToolbar, GlobeToolbar } from '../components/GlobeToolbar';
@@ -45,6 +45,7 @@ import type {
 import { useLiveFleet } from '../utils/fleetStore';
 import type { GlobeRegionKey } from '../utils/globeMath';
 import {
+  hasGlobeCoordinates,
   pickDefaultSource,
 } from '../utils/continents';
 import { SelectDropdown } from '../components/SelectDropdown';
@@ -1235,7 +1236,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const chinaTrendRef = useRef<HTMLDivElement | null>(null);
   const [chinaTrendVisible, setChinaTrendVisible] = useState(false);
 
-  // 移动端/桌面端大地球区域视角（与五大洲动态小图联动，支持 GLOBAL/NA/EU/APAC/SA/AF）
+  // 全球地图的显示选项只作用于当前页面，不修改探测目标或四网配置。
+  const [showChinaPoints, setShowChinaPoints] = useState(false);
   const [regionFocusRequest, setRegionFocusRequest] = useState(0);
   const [geoFocusRegion, setGeoFocusRegion] = useState<GlobeRegionKey>('GLOBAL');
   const [mobileGeoListTab, setMobileGeoListTab] = useState<'cities' | 'targets'>('cities');
@@ -1561,9 +1563,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     });
     return (targets || [])
       .filter((t: any) => {
-        if (t.enabled === false || t.category === 'mesh' || t.target_host_id) return false;
-        const isChina = t.category === 'china_isp' || t.region === 'CN';
-        if (!isChina) return false;
+        if (t.enabled === false || !isChinaISPTarget(t)) return false;
         if (!chinaISPICMPEnabled && t.protocol === 'icmp') return false;
         return true;
       })
@@ -2304,7 +2304,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     }
   };
 
-  // 全球看板展示当前观测源的全部直连路径。
+  // 保留完整直连数据供中继等视图计算参考延迟。
   const allDirectTargets = useMemo(
     () =>
       (overview?.target_ranking || []).filter(
@@ -2313,7 +2313,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     [overview]
   );
 
-  const sortedTargets = useMemo(() => {
+  const isChinaPoint = useMemo(() => chinaPointMatcher(targets ?? []), [targets]);
+  const rankedDirectTargets = useMemo(() => {
     const list: any[] = [...allDirectTargets];
     list.sort((a, b) => {
       const aVal = pickMetric(a);
@@ -2327,6 +2328,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     return list;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allDirectTargets, metricStat]);
+
+  // 先筛线路，再选同城代表点。全量健康告警及用户固定的对比曲线不随地图开关消失。
+  const sortedTargets = useMemo(() => showChinaPoints
+    ? rankedDirectTargets
+    : rankedDirectTargets.filter(t => !isChinaPoint(t)), [rankedDirectTargets, showChinaPoints, isChinaPoint]);
 
   // 按当前所选指标（P50 / P95 / MAX）归并每个地区的独立物理节点列表；
   // 同时保留原始双栈条目 mapEntries 供 3D 地球弹窗按物理节点去重后同行展示 IPv4 / IPv6 延迟。
@@ -2380,7 +2386,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     if (bestTargetsByRegion.length > 0) {
       return bestTargetsByRegion.filter((t: any) => (t.city || t.iata));
     }
-    const list: any[] = [...(overview?.city_ranking || [])];
+    const list: any[] = (overview?.city_ranking || []).filter((t: any) => showChinaPoints || !isChinaPoint(t));
     list.sort((a, b) => {
       const aVal = pickMetric(a);
       const bVal = pickMetric(b);
@@ -2392,7 +2398,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     });
     return list;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bestTargetsByRegion, overview, metricStat]);
+  }, [bestTargetsByRegion, overview, showChinaPoints, isChinaPoint, metricStat]);
 
   // PC 探测目标页分类计数与筛选结果
   const { targetFilterCounts, filteredPcTargets } = useMemo(() => {
@@ -2794,21 +2800,24 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     });
     return regionTargetClusters.map((cluster) => {
       const rep = toPoint(cluster.best);
+      rep.hasChinaISP = cluster.mapEntries.some(isChinaPoint);
       if (cluster.mapEntries.length >= 2) {
         rep.clusterTargets = cluster.mapEntries.map(toPoint);
       }
       return rep;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [regionTargetClusters, metricStat]);
+  }, [regionTargetClusters, isChinaPoint, metricStat]);
 
   const selectObservationLine = useCallback((line: any) => {
+    // 从告警定位到隐藏的四网目标时，同时显示该目标和详情。
+    if (isChinaPoint(line)) setShowChinaPoints(true);
     setGeoPanelOpen(true);
     setGeoInspect(inspectGeoLine(line));
     setTraceSelection(null);
     setLockSourceNonce(n => n + 1);
     setGeoFocusRegion('GLOBAL');
-  }, []);
+  }, [isChinaPoint]);
 
   const handleSelectGeoTargetRow = selectObservationLine;
 
@@ -2995,6 +3004,16 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       geoInspectCandidates[0]
     );
   }, [geoInspect, geoInspectCandidates]);
+
+  const toggleChinaPoints = (visible: boolean) => {
+    setShowChinaPoints(visible);
+    if (!visible && geoActiveTarget && isChinaPoint(geoActiveTarget)) {
+      setGeoPanelOpen(false);
+      setGeoInspect(null);
+      setTraceSelection(null);
+      lastGeoTargetPrefRef.current = null;
+    }
+  };
 
   // 记忆最近查看的目标，切换观测源后自动平滑延续
   useEffect(() => {
@@ -3885,7 +3904,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       : [];
     const idSet = new Set<string>();
     const metaMap: Record<string, LinkHealthGroupMemberMeta> = {};
-    for (const t of sortedTargets) {
+    for (const t of rankedDirectTargets) {
       const tid = String(t?.target_id || '').trim();
       if (!tid) continue;
       idSet.add(tid);
@@ -3903,7 +3922,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       return Array.isArray(g.members) && g.members.some((id) => idSet.has(id));
     });
     return { globalHealthGroups: groups, globalMemberMetaMap: metaMap };
-  }, [overview?.health_groups, sortedTargets]);
+  }, [overview?.health_groups, rankedDirectTargets]);
 
   const selectedGlobalMemberIds = useMemo(() => {
     const s = new Set<string>();
@@ -3916,14 +3935,14 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const handleFocusGlobalHealthGroup = useCallback(
     (group: HealthGroupItem) => {
       const memberSet = new Set(group.members || []);
-      const matched = sortedTargets.filter((t: any) => memberSet.has(String(t?.target_id || '')));
+      const matched = rankedDirectTargets.filter((t: any) => memberSet.has(String(t?.target_id || '')));
       if (matched.length === 0) return;
       matched.sort((a: any, b: any) =>
         compareHealthState(b?.health?.state, a?.health?.state)
       );
       handleSelectGeoTargetRow(matched[0]);
     },
-    [sortedTargets, handleSelectGeoTargetRow]
+    [rankedDirectTargets, handleSelectGeoTargetRow]
   );
 
   const handleCompareGlobalHealthGroup = useCallback(
@@ -3932,7 +3951,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       const memberSet = new Set(members);
       const wantFam = group.family ? String(group.family).toLowerCase() : '';
       const wantProto = group.protocol ? String(group.protocol).toLowerCase() : '';
-      const matched = sortedTargets.filter((t: any) => {
+      const matched = rankedDirectTargets.filter((t: any) => {
         if (!memberSet.has(String(t?.target_id || ''))) return false;
         if (wantFam && String(t?.family || 'ipv4').toLowerCase() !== wantFam) return false;
         if (wantProto && String(t?.protocol || '').toLowerCase() !== wantProto) return false;
@@ -3941,7 +3960,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       const list =
         matched.length > 0
           ? matched
-          : sortedTargets.filter((t: any) => memberSet.has(String(t?.target_id || '')));
+          : rankedDirectTargets.filter((t: any) => memberSet.has(String(t?.target_id || '')));
       if (list.length === 0) return;
       const srcName = srcHostObj?.name || overview?.source_host_name || srcHostId;
       const srcIata = hostIATAMap.get(srcHostId);
@@ -3977,7 +3996,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     },
     [
       srcHostId,
-      sortedTargets,
+      rankedDirectTargets,
       srcHostObj?.name,
       overview?.source_host_name,
       hostIATAMap,
@@ -5326,7 +5345,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             <GlobalGlobeStage
               open={geoPanelOpen}
               toolbar={<GlobalMapToolbar region={geoFocusRegion} onRegionChange={next => { setGeoFocusRegion(next); setRegionFocusRequest(n => n + 1); }} picker={geoSourcePicker}>
-                {sortedTargets.length > 0 && !geoPanelOpen && <button type="button" className="hm-pill-btn h-7 px-2.5" onClick={inspectMapSource}>链路详情</button>}
+                <Switch size="sm" label="中国四网观测点" labelSide="left" aria-label="显示中国四网观测点"
+                  checked={showChinaPoints} onChange={toggleChinaPoints} />
               </GlobalMapToolbar>}
               onClose={() => setGeoPanelOpen(false)}
               panel={geoDetailPanel}
@@ -5365,6 +5385,13 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                 </Suspense>
               )}
             </GlobalGlobeStage>
+          {!isMobile && !geoPanelOpen && !showNetSkeleton && targetOptions.length > 0 && !mapPoints.some(hasGlobeCoordinates) && (
+            <div className="hm-card flex items-center justify-between gap-3 p-3 text-xs">
+              <span className="text-[var(--hm-muted)]">当前目标没有可用于地图定位的坐标</span>
+              <SelectDropdown size="sm" value="" title="选择观测目标" placeholder="选择观测目标"
+                options={targetOptions} onChange={pickObservationTarget} />
+            </div>
+          )}
           {!showNetSkeleton && (
             <LinkHealthBanner
               variant="card"

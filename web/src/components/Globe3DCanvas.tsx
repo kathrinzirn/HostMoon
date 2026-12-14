@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GlobePlaybackButton } from './GlobePlaybackButton';
 import { RotateCcw } from 'lucide-react';
 import { GlassButton } from '@/components/ui/GlassPrimitives';
@@ -1217,7 +1217,6 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
 
   const tourStops = showcaseState.stops;
   const tourStopsRef = useRef<TourStopEntry[]>(tourStops);
-  tourStopsRef.current = tourStops;
   const tourUniqueTotalRef = useRef<number>(showcaseState.uniqueTotal);
   tourUniqueTotalRef.current = showcaseState.uniqueTotal;
   const tourFocusZoomRef = useRef<number>(showcaseState.focusZoom);
@@ -1425,41 +1424,39 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
     startLockFlight(cameraLock, true);
   }, [lockKey, cameraLock, compact, exitAutoTour, startLockFlight]);
 
-  // 数据刷新时保持预览索引有效，并无缝刷新当前悬停 Tooltip（如点击暂停切换至标准视图时）
-  useEffect(() => {
-    const stops = tourStopsRef.current;
+  // 过滤点位会重排站点。飞行和停留都按节点 ID 续接，目的地消失时从下一处可见点重新起飞。
+  useLayoutEffect(() => {
+    const stops = tourStops;
     const uniqueTotal = tourUniqueTotalRef.current;
     const tm = tourMetaRef.current;
-    if (stops.length === 0) {
-      if (tm.activeNodeId) {
-        tm.activeNodeId = '';
-        tm.activeArcId = '';
-        tm.cardOpen = false;
-        tm.cruiseInit = false;
-        setTourCard(null);
-      }
-    } else {
-      if (tm.stopIndex >= stops.length) {
-        tm.stopIndex = 0;
-        tm.cruiseInit = false;
-      }
-      if (tm.activeNodeId) {
-        const cur = stops.find((s) => s.node.item.id === tm.activeNodeId);
-        if (cur && cur.node.item.tooltipHtml) {
-          setTourCard((prev) =>
-            prev && prev.id === cur.node.item.id
-              ? {
-                  ...prev,
-                  html: cur.node.item.tooltipHtml!,
-                  label: cur.node.item.label || '',
-                  color: cur.node.item.color,
-                  index: cur.uniqueIndex,
-                  total: uniqueTotal,
-                }
-              : prev
-          );
-        }
-      }
+    const destination = tm.activeNodeId || (tm.cruiseInit && tourStopsRef.current[tm.stopIndex]?.node.item.id);
+    tourStopsRef.current = stops;
+    if (destination && stops[tm.stopIndex]?.node.item.id !== destination) {
+      tm.stopIndex = stops.findIndex(s => s.node.item.id === destination);
+    }
+    const current = stops[tm.stopIndex];
+    if (!current) {
+      tm.stopIndex = 0;
+      tm.phase = 'cruise';
+      tm.elapsed = 0;
+      tm.cruiseInit = false;
+      tm.activeNodeId = '';
+      tm.activeArcId = '';
+      tm.cardOpen = false;
+      tm.cardAlpha = 0;
+      setTourCard(null);
+    } else if (tm.activeNodeId) {
+      const item = current.node.item;
+      tm.activeArcId = item.arcId || '';
+      setTourCard(prev => prev?.id === item.id ? {
+        ...prev,
+        arcId: item.arcId,
+        html: item.tooltipHtml!,
+        label: item.label || '',
+        color: item.color,
+        index: current.uniqueIndex,
+        total: uniqueTotal,
+      } : prev);
     }
 
     const hid = hoverIdRef.current;

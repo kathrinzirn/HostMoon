@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useContext, useLayoutEffect, type ReactNode } from 'react';
 import { GlobeWindowButton } from './GlobeMainWindow';
-import { GLOBE_CONTINENT_REGIONS } from '../utils/continents';
+import { GlobeViewContext } from './GlobalGlobeStage';
+import { GLOBE_REGION_META_MAP } from '../utils/continents';
 import type { GlobeRegionKey } from '../utils/globeMath';
 import type { WorldGeoSourcePickerConfig } from './WorldGeoMap';
 import { GlobalSourceDock } from './GroupedSourceDock';
@@ -39,13 +40,18 @@ export function GlobalMapToolbar({ region, onRegionChange, picker, children }: {
   picker: WorldGeoSourcePickerConfig;
   children?: ReactNode;
 }) {
+  const regions = useContext(GlobeViewContext)?.view?.regions;
+  useLayoutEffect(() => {
+    if (regions && region !== 'GLOBAL' && !regions.includes(region)) onRegionChange('GLOBAL');
+  }, [region, regions, onRegionChange]);
+
   return (
     <GlobeToolbar
       source={<GlobalSourceDock picker={picker} />}
       options={children}
       navigation={
         <SegmentedControl size="xs" aria-label="大洲快速定位" value={region} onChange={next => onRegionChange(next === region ? 'GLOBAL' : next)}
-          options={[{ value: 'GLOBAL', label: '全球' }, ...GLOBE_CONTINENT_REGIONS.map(r => ({ value: r.key, label: r.shortLabel }))]} />
+          options={[{ value: 'GLOBAL', label: '全球' }, ...(regions ?? []).map(key => ({ value: key, label: GLOBE_REGION_META_MAP[key].shortLabel }))]} />
       }
     />
   );

@@ -40,7 +40,6 @@ import { AppSplashLoader, PageSkeleton } from './components/ui/ShellLoading';
 import { BrandLogo } from './components/ui/BrandLogo';
 import {
   ConfirmGlassDialog,
-  StatusPill,
   markToasterReady,
   notify,
   subscribeToastActivation,
@@ -1240,19 +1239,8 @@ export const App: React.FC = () => {
               </GlassButton>
             </div>
 
-            {/* 右侧：状态胶囊 + 告警 + 40px 液态工具组 + 40px 主操作按钮（按容器宽度渐进显隐） */}
+            {/* 右侧：告警、快捷工具和主操作。在线统计由侧栏节点总览展示。 */}
             <div className="hm-header-actions flex items-center justify-end gap-2.5 shrink-0 min-w-0">
-              {totalHostCount > 0 && (selectedHostId || nav !== 'overview') && (
-                <StatusPill
-                  tone={fleetFailCount >= 2 || onlineHostCount < totalHostCount ? 'warn' : 'ok'}
-                  dot
-                  className={`hidden ${firingAlerts > 0 ? '@[1110px]/topbar:inline-flex' : '@[930px]/topbar:inline-flex'} h-7`}
-                  title="实时在管主机在线统计"
-                >
-                  {onlineHostCount}/{totalHostCount} 在线
-                </StatusPill>
-              )}
-
               {firingAlerts > 0 && (
                 <GlassButton
                   size="md"

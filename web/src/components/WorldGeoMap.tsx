@@ -1,4 +1,5 @@
 import { useGlobeWindow } from './GlobeMainWindow';
+import { GlobeViewContext } from './GlobalGlobeStage';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Check, Grid3X3, Maximize2, X } from 'lucide-react';
 import { GlassButton, useIsDarkTheme } from '@/components/ui/GlassPrimitives';
@@ -61,7 +62,7 @@ import {
   type GlobeFloatSide,
   type GlobeRegionKey,
 } from '../utils/globeMath';
-import { GLOBE_REGION_META_MAP, isGlobeContinentRegion } from '../utils/continents';
+import { getGlobeFocusRegions, GLOBE_REGION_META_MAP, hasGlobeCoordinates, isGlobeContinentRegion } from '../utils/continents';
 import { dedupePhysicalGeoTargets, findMeasuredPeer } from '../utils/globeDedupe';
 
 export interface GeoNodePoint {
@@ -90,6 +91,8 @@ export interface GeoNodePoint {
   health?: LinkHealthInfo;
   /** 同地区包含多个独立目标节点时的去重子节点列表（用于角标计数与悬停摘要展示） */
   clusterTargets?: GeoNodePoint[];
+  /** 当前显示的城市簇包含四网观测点，骨干巡展时也要显示该城市。 */
+  hasChinaISP?: boolean;
 }
 
 export interface BackboneNodeData {
@@ -973,7 +976,7 @@ function buildBackboneGraph(
   const nodeToClusterKey = new Map<string, string>();
 
   for (const n of bb.nodes) {
-    if (!Number.isFinite(n.lat) || !Number.isFinite(n.lon) || (n.lat === 0 && n.lon === 0)) continue;
+    if (!hasGlobeCoordinates(n)) continue;
     const key = makeRegionKey(n.iata, n.lat, n.lon);
     nodeToClusterKey.set(n.id, key);
     let bucket = clusterMap.get(key);
@@ -2050,6 +2053,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   previewBadgeLabel = '全球骨干',
 }) => {
   const globeWindow = useGlobeWindow();
+  const globeView = React.useContext(GlobeViewContext);
   const isCompact = compact ?? (typeof height === 'number' && height < 220);
   // 小地图强制隐藏主机遥测（使用紧凑简版悬停浮窗，避免在 16:10 小框内撑爆裁切）
   const telemetryIdx = useMemo(
@@ -2078,12 +2082,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   const pickerSeqRef = useRef<number>(0);
 
   // 手动切源视角锁定状态（支持外部 lockSourceNonce 与地球选源浮窗 100% 统一）
-  const isValidCoord = (lat?: number, lon?: number): boolean =>
-    typeof lat === 'number' &&
-    typeof lon === 'number' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lon) &&
-    (lat !== 0 || lon !== 0);
+  const isValidCoord = (lat?: number, lon?: number) => hasGlobeCoordinates({ lat, lon });
   const pickActiveSourceCoord = (
     picker?: WorldGeoSourcePickerConfig
   ): { id: string; lat: number; lon: number } | null => {
@@ -2299,7 +2298,9 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
     }
   }, [fsOpen, effectiveAutoTour, prefersReducedMotion]);
 
-  const isInlineBackbone = Boolean(baseAutoTour && !sourceLocked && (pausedScene ? pausedScene === 'backbone' : inlinePreviewActive));
+  // 大区定位只移动镜头，保留点选前的拓扑，避免仅存在于巡展的节点在放大时消失。
+  const isInlineBackbone = focusRegion !== 'GLOBAL' ? Boolean(globeView?.view?.backbone)
+    : Boolean(baseAutoTour && !sourceLocked && (pausedScene ? pausedScene === 'backbone' : inlinePreviewActive));
   const isFsBackbone = Boolean(baseAutoTour && !sourceLocked && (pausedScene ? pausedScene === 'backbone' : fsPreviewActive));
 
   const pauseInline = useCallback(() => setPausedScene(isInlineBackbone ? 'backbone' : 'standard'), [isInlineBackbone]);
@@ -2315,13 +2316,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
       ? '全球骨干网络 3D 拓扑'
       : '全球 3D 网络拓扑地球';
 
-  const validTargets = useMemo(
-    () =>
-      targets.filter(
-        (t) => Number.isFinite(t.lat) && Number.isFinite(t.lon) && (t.lat !== 0 || t.lon !== 0)
-      ),
-    [targets]
-  );
+  const validTargets = useMemo(() => targets.filter(hasGlobeCoordinates), [targets]);
+  const hasChinaPoints = validTargets.some(t => t.hasChinaISP);
 
   const targetByKey = useMemo(() => {
     const byKey = new Map<string, GeoNodePoint>();
@@ -2354,7 +2350,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
 
   // 标准交互态图（含紫色 SRC 源节点 + SRC → 各目标延迟）
   const standardGraph = useMemo<GlobeGraphBundle>(() => {
-    const hasSource = Boolean(source && (source.lat !== 0 || source.lon !== 0));
+    const hasSource = Boolean(source && hasGlobeCoordinates(source));
 
     const isNodeSelected = (pt: GeoNodePoint): boolean =>
       Boolean(
@@ -2563,8 +2559,33 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
     );
   }, [resolvedBackbone, validTargets, metricLabel, light, isCompact, telemetryIdx, suppressAlerts, compactBackboneTip]);
 
-  const inlineGraph = isInlineBackbone && backboneGraph ? backboneGraph : standardGraph;
-  const fsGraph = isFsBackbone && backboneGraph ? backboneGraph : standardGraph;
+  // 骨干拓扑只包含主机。复用观测图的点、连线及点击数据，同城已有节点时由城市浮窗列出四网目标。
+  const previewGraph = useMemo(() => {
+    if (!backboneGraph || !hasChinaPoints) return backboneGraph;
+    const extra = standardGraph.nodes.filter(node =>
+      (node.data as GeoNodePoint | undefined)?.hasChinaISP && !backboneGraph.clusterByNodeId?.has(node.id));
+    if (!extra.length) return backboneGraph;
+    const arcIds = new Set(extra.map(node => node.arcId));
+    return {
+      ...backboneGraph,
+      nodes: [...backboneGraph.nodes, ...extra],
+      arcs: [...backboneGraph.arcs, ...standardGraph.arcs.filter(arc => arcIds.has(arc.id))],
+    };
+  }, [backboneGraph, standardGraph, hasChinaPoints]);
+
+  const inlineGraph = isInlineBackbone && previewGraph ? previewGraph : standardGraph;
+  const fsGraph = isFsBackbone && previewGraph ? previewGraph : standardGraph;
+  useLayoutEffect(() => {
+    if (!globeView || (loading && !inlineGraph.nodes.length)) return;
+    const backbone = inlineGraph === previewGraph;
+    const regions = getGlobeFocusRegions(inlineGraph.nodes.map(node => {
+      const point = inlineGraph.clusterByNodeId?.get(node.id)?.nodes[0] ?? node.data as GeoNodePoint | undefined;
+      return { iata: point?.iata, name: point?.name, region: point?.region, lat: node.lat, lon: node.lon };
+    }));
+    if (globeView.view?.backbone !== backbone || globeView.view.regions.join() !== regions.join()) {
+      globeView.setView({ backbone, regions });
+    }
+  }, [globeView, inlineGraph, previewGraph, loading]);
 
   // resetKey 严禁包含 previewActive，防止退出预览瞬间意外重置回自动预览或弹跳视角
   const resetKey = `${focusRegion}|${regionFocusRequest}|${source?.name || ''}|${source?.lat?.toFixed(2) || ''},${source?.lon?.toFixed(2) || ''}`;
@@ -2576,7 +2597,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
       return;
     }
     setInlinePicker(null);
-  }, [focusRegion, sourcePicker?.activeSourceId]);
+    setFsPicker(null);
+  }, [focusRegion, sourcePicker?.activeSourceId, hasChinaPoints]);
 
   useEffect(() => {
     if (!fsOpen) setFsPicker(null);
@@ -3174,7 +3196,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
       <Globe3DCanvas
         arcs={inlineGraph.arcs}
         nodes={inlineGraph.nodes}
-        cameraTarget={fitOverview && focusRegion === 'GLOBAL' ? { ...inlineGraph.cameraTarget, zoom: 1 } : inlineGraph.cameraTarget}
+        cameraTarget={focusRegion !== 'GLOBAL' ? standardGraph.cameraTarget :
+          fitOverview ? { ...inlineGraph.cameraTarget, zoom: 1 } : inlineGraph.cameraTarget}
         fitOverview={fitOverview && focusRegion === 'GLOBAL'}
         insetRegion={insetRegion}
         viewportInsetRight={viewportInsetRight}
