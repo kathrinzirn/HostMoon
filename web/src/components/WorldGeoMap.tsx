@@ -46,20 +46,16 @@ import {
 } from '../utils/linkHealth';
 import {
   buildUnifiedStackMetricHtml,
+  networkGlobeCamera,
   pickBackboneMetricMs,
   pickRepresentativeBackboneNode,
   type StackBadgeMetric,
 } from '../utils/globeBackbone';
 import {
-  clampLat,
-  computeInitialGlobeCamera,
   estimateNodeAvoidRect,
   greatCircleAngle,
-  normalizeLon,
   placeAnchoredPopoverBox,
-  planGlobeShowcaseRoute,
   type GlobeAvoidRect,
-  type GlobeCamera,
   type GlobeFloatSide,
   type GlobeRegionKey,
 } from '../utils/globeMath';
@@ -968,7 +964,6 @@ function buildFallbackBackbone(
 interface GlobeGraphBundle {
   arcs: GlobeArcItem[];
   nodes: GlobeNodeItem[];
-  cameraTarget: GlobeCamera;
   clusters?: BackboneCluster[];
   clusterByNodeId?: Map<string, BackboneCluster>;
 }
@@ -1300,21 +1295,11 @@ function buildBackboneGraph(
     };
   });
 
-  const plan = planGlobeShowcaseRoute(clusters.map((c) => ({ lon: c.lon, lat: c.lat })));
-  const first = plan.order.length > 0 ? clusters[plan.order[0]] : clusters[0];
-  const cam: GlobeCamera = first
-    ? {
-        lon: normalizeLon(first.lon + 6),
-        lat: clampLat(Math.max(-30, Math.min(40, first.lat * 0.72))),
-        zoom: plan.focusZoom,
-      }
-    : { lon: 115, lat: 28, zoom: plan.focusZoom };
-
   const clusterByNodeId = new Map<string, BackboneCluster>();
   for (const cl of clusters) {
     clusterByNodeId.set(cl.nodeId, cl);
   }
-  return { arcs: nextArcs, nodes: nextNodes, cameraTarget: cam, clusters, clusterByNodeId };
+  return { arcs: nextArcs, nodes: nextNodes, clusters, clusterByNodeId };
 }
 
 interface PickerNodeRow {
@@ -2146,8 +2131,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   const inlineInteractive = (interactive ?? true) && (!isCompact || Boolean(insetRegion) || !isTouchEnv);
   const isLargeGlobe = !isCompact && (typeof height === 'string' || height >= 260);
   const showFullscreenBtn = allowFullscreen ?? (isTouchEnv || isLargeGlobe);
-  // 大的全球地球默认开启自动缓慢自转与地区轮番展开（无源全球骨干预览）；
-  // 选择观测源或目标后锁定单源，区域定位保持当前图。
+  // 是否可巡展与是否自动播放分开。全网地图先停在观测源，点击播放才开始巡展。
   const baseAutoTour =
     (autoTour ?? (!isCompact && isLargeGlobe)) &&
     focusRegion === 'GLOBAL' &&
@@ -2339,7 +2323,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   // 大区定位只移动镜头，保留点选前的拓扑，避免仅存在于巡展的节点在放大时消失。
   const isInlineBackbone = topology ? topology === 'backbone' : focusRegion !== 'GLOBAL' ? Boolean(globeView?.view?.backbone)
     : Boolean(baseAutoTour && !sourceLocked && (pausedScene ? pausedScene === 'backbone' : inlinePreviewActive));
-  const isFsBackbone = Boolean(baseAutoTour && !sourceLocked && (pausedScene ? pausedScene === 'backbone' : fsPreviewActive));
+  const isFsBackbone = topology ? topology === 'backbone' : Boolean(baseAutoTour && !sourceLocked && (pausedScene ? pausedScene === 'backbone' : fsPreviewActive));
 
   const pauseInline = useCallback(() => setPausedScene(isInlineBackbone ? 'backbone' : 'standard'), [isInlineBackbone]);
   const pauseFullscreen = useCallback(() => setPausedScene(isFsBackbone ? 'backbone' : 'standard'), [isFsBackbone]);
@@ -2538,13 +2522,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
       });
     }
 
-    const cam = computeInitialGlobeCamera(
-      focusRegion,
-      hasSource ? source : undefined,
-      validTargets.map((t) => ({ lon: t.lon, lat: t.lat }))
-    );
-    return { arcs: nextArcs, nodes: nextNodes, cameraTarget: cam };
-  }, [source, validTargets, focusRegion, metricLabel, light, selectedTargetId, isCompact, effectiveNowMs, telemetryIdx, suppressAlerts, targetTipMode, compactBackboneTip]);
+    return { arcs: nextArcs, nodes: nextNodes };
+  }, [source, validTargets, metricLabel, light, selectedTargetId, isCompact, effectiveNowMs, telemetryIdx, suppressAlerts, targetTipMode, compactBackboneTip]);
 
   const resolvedBackbone = useMemo<BackboneTopologyData | null>(() => {
     const base =
@@ -2610,6 +2589,12 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
 
   const inlineGraph = isInlineBackbone && previewGraph ? previewGraph : standardGraph;
   const fsGraph = isFsBackbone && previewGraph ? previewGraph : standardGraph;
+  // 巡展顺序与初始镜头无关。只按当前身份补齐坐标，避免把同名节点或上一个源带入新视图。
+  const activeId = sourcePicker?.activeSourceId || source?.id;
+  const center = source && (!activeId || source.id === activeId) && hasGlobeCoordinates(source)
+    ? source
+    : activeId ? resolvedBackbone?.nodes.find(n => n.id === activeId && hasGlobeCoordinates(n)) : undefined;
+  const cameraTarget = networkGlobeCamera(focusRegion, center, inlineGraph.nodes, fitOverview);
   useLayoutEffect(() => {
     if (!globeView || (loading && !inlineGraph.nodes.length)) return;
     const backbone = inlineGraph === previewGraph;
@@ -2623,7 +2608,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   }, [globeView, inlineGraph, previewGraph, loading]);
 
   // resetKey 严禁包含 previewActive，防止退出预览瞬间意外重置回自动预览或弹跳视角
-  const resetKey = `${focusRegion}|${regionFocusRequest}|${source?.name || ''}|${source?.lat?.toFixed(2) || ''},${source?.lon?.toFixed(2) || ''}`;
+  const resetKey = `${focusRegion}|${regionFocusRequest}|${activeId || ''}|${center?.lat?.toFixed(2) || ''},${center?.lon?.toFixed(2) || ''}`;
 
   // 游客浮窗不能继续使用撤回的主机信息或改指其他对端的旧任务。普通采样刷新不关闭浮窗。
   const publicDirectory = useMemo(() => {
@@ -3258,8 +3243,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
       <Globe3DCanvas
         arcs={inlineGraph.arcs}
         nodes={inlineGraph.nodes}
-        cameraTarget={focusRegion !== 'GLOBAL' ? standardGraph.cameraTarget :
-          fitOverview ? { ...inlineGraph.cameraTarget, zoom: 1 } : inlineGraph.cameraTarget}
+        cameraTarget={cameraTarget}
+        autoPlayTour={!topology}
         fitOverview={fitOverview && focusRegion === 'GLOBAL'}
         insetRegion={insetRegion}
         viewportInsetRight={viewportInsetRight}
@@ -3335,7 +3320,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
             <Globe3DCanvas
               arcs={fsGraph.arcs}
               nodes={fsGraph.nodes}
-              cameraTarget={fsGraph.cameraTarget}
+              cameraTarget={networkGlobeCamera(focusRegion, center, fsGraph.nodes, fitOverview)}
+              autoPlayTour={!topology}
               viewRegion={`${focusRegion}|${regionFocusRequest}`}
               cameraResetKey={`${resetKey}|fs`}
               cameraLock={cameraLock}

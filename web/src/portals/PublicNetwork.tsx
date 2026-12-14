@@ -1253,7 +1253,9 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   const [chinaSourceLocked, setChinaSourceLocked] = useState<boolean>(false);
   const [chinaTrendDismissed, setChinaTrendDismissed] = useState<boolean>(false);
   const [chinaChartHoveredRoute, setChinaChartHoveredRoute] = useState<ChinaISPMatrixHoverPos | null>(null);
-  const [selectedSourcePubId, setSelectedSourcePubId] = useState<string>('');
+  const [globalSourcePubId, setGlobalSourcePubId] = useState('');
+  const [chinaSourcePubId, setChinaSourcePubId] = useState('');
+  const selectedSourcePubId = tab === 'china' ? chinaSourcePubId || globalSourcePubId : globalSourcePubId;
   const [chinaProto, setChinaProto] = useState<'tcp' | 'icmp'>('tcp');
   const [chinaFamily, setChinaFamily] = useState<'ipv4' | 'ipv6'>('ipv4');
   const [globalBackbonePreview, setGlobalBackbonePreview] = useState<boolean>(false);
@@ -1413,7 +1415,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     // 只带走用户选择，不继承上一对的详情入口。新源必须自己发布了相应方向和地址族。
     const family = (['ipv4', 'ipv6'] as const).find(f => traceKey === publicRouteKey(selectedSourcePubId, globalPeer, f));
     setTraceKey(peer && family ? publicRouteKey(nextPubId, peer, family) : '');
-    setSelectedSourcePubId(nextPubId);
+    setGlobalSourcePubId(nextPubId);
     setFocusRegion('GLOBAL');
     setSelectedGlobalGeoId('');
     setSelectedGlobalFocusKeys(null);
@@ -1434,7 +1436,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     setTraceKey('');
     setChinaSourceLocked(true);
     if (pubId !== selectedSourcePubId) setSelectedLines([]);
-    setSelectedSourcePubId(pubId);
+    setChinaSourcePubId(pubId);
     setSelectedGlobalGeoId('');
     setSelectedGlobalFocusKeys(null);
     setSelectedGlobalFocusLabel('');
@@ -1454,7 +1456,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     return '';
   }, [orderedChinaSources, selectedSourcePubId, netCache, chinaProto, chinaFamily]);
   const handleAdvanceChinaSourceCycle = useCallback(() => {
-    if (nextChinaTourId) setSelectedSourcePubId(nextChinaTourId);
+    if (nextChinaTourId) setChinaSourcePubId(nextChinaTourId);
   }, [nextChinaTourId]);
 
   const handleSelectGlobalSourceFromList = useCallback(
@@ -1482,7 +1484,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     (publicId: string) => {
       if (!publicId || cfg.show_network_tab === false || !chinaSourceIdSet.has(publicId)) return;
       setChinaSourceLocked(true);
-      setSelectedSourcePubId(publicId);
+      setChinaSourcePubId(publicId);
       setTab('china');
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1494,27 +1496,30 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   const lastAppliedPublicDefaultRef = useRef<string>('');
   const publicDefaultSourcePubId = String(cfg.default_source_public_id || '').trim();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (tab !== 'global') lastAppliedPublicDefaultRef.current = '';
     if (tab === 'china') {
       if (!orderedChinaSources.length) {
-        setSelectedSourcePubId('');
+        setChinaSourcePubId('');
         setChinaSourceLocked(false);
         return;
       }
       if (!selectedSourcePubId || !orderedChinaSources.some((n) => n.source_public_id === selectedSourcePubId)) {
         setChinaSourceLocked(false);
-        setSelectedSourcePubId(orderedChinaSources[0].source_public_id);
+        setChinaSourcePubId(orderedChinaSources[0].source_public_id);
+      } else if (!chinaSourcePubId) {
+        setChinaSourcePubId(selectedSourcePubId);
       }
       return;
     }
     if (globalSources.length === 0) return;
     const defaultToken = publicDefaultSourcePubId || '__auto_pek__';
-    const defaultChanged =
-      lastAppliedPublicDefaultRef.current !== '' &&
-      lastAppliedPublicDefaultRef.current !== defaultToken &&
-      lockSourceNonce === 0;
+    // 从其他分区返回时只从公开目录重选一次，轮询和切换列表不重置交互。
+    const entering = lastAppliedPublicDefaultRef.current === '';
+    if (entering) handleUnlockGlobalSource();
+    const defaultChanged = lastAppliedPublicDefaultRef.current !== defaultToken && lockSourceNonce === 0;
     const needsPick =
-      !selectedSourcePubId ||
+      entering || !selectedSourcePubId ||
       !globalSources.some((n) => n.source_public_id === selectedSourcePubId) ||
       defaultChanged;
     if (needsPick) {
@@ -1530,12 +1535,10 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
         publicDefaultSourcePubId
       );
       if (picked?.id) {
-        setSelectedSourcePubId(picked.id);
+        setGlobalSourcePubId(picked.id);
       }
-    } else if (!lastAppliedPublicDefaultRef.current) {
-      lastAppliedPublicDefaultRef.current = defaultToken;
     }
-  }, [tab, orderedChinaSources, globalSources, selectedSourcePubId, publicDefaultSourcePubId, lockSourceNonce]);
+  }, [tab, orderedChinaSources, globalSources, selectedSourcePubId, chinaSourcePubId, publicDefaultSourcePubId, lockSourceNonce, handleUnlockGlobalSource]);
 
   // 中国四网自动顺序轮播时，提前静默预加载下一节点快照到缓存，切换零闪烁
   const prefetchPublicNetwork = useCallback((srcPubId: string) => {
@@ -1636,25 +1639,31 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     (line.source_public_id !== activeNet?.source_public_id || cellByKey.has(line.key))),
     [pinned, chinaSourceIdSet, activeNet?.source_public_id, cellByKey]);
   useEffect(() => {
-    if (activeNet && selectedLines.length !== selected.length) setSelectedLines(selectedLines);
+    if (tab === 'china' && activeNet && selectedLines.length !== selected.length) setSelectedLines(selectedLines);
     if (pinnedLines.length !== pinned.length) setPinnedLines(pinnedLines);
-  }, [activeNet, selected, selectedLines, pinned, pinnedLines]);
+  }, [tab, activeNet, selected, selectedLines, pinned, pinnedLines]);
   const chinaHasTCP = useMemo(() => chinaCells.some((c) => c.protocol === 'tcp'), [chinaCells]);
   const chinaHasICMP = useMemo(() => chinaCells.some((c) => c.protocol === 'icmp'), [chinaCells]);
 
   useEffect(() => {
+    if (tab !== 'china') return;
     if (chinaProto === 'tcp' && !chinaHasTCP && chinaHasICMP) {
       setChinaProto('icmp');
     } else if (chinaProto === 'icmp' && !chinaHasICMP && chinaHasTCP) {
       setChinaProto('tcp');
     }
-  }, [chinaProto, chinaHasTCP, chinaHasICMP]);
+  }, [tab, chinaProto, chinaHasTCP, chinaHasICMP]);
+
+  const prevChinaSource = useRef(chinaSourcePubId);
+  useEffect(() => {
+    if (prevChinaSource.current && prevChinaSource.current !== chinaSourcePubId) setSelectedLines([]);
+    prevChinaSource.current = chinaSourcePubId;
+  }, [chinaSourcePubId]);
 
   const prevNetSrcRef = useRef<string>('');
   useEffect(() => {
     const curId = selectedSourcePubId;
     if (prevNetSrcRef.current && prevNetSrcRef.current !== curId) {
-      setSelectedLines([]);
       setSelectedGlobalGeoId('');
       setSelectedGlobalFocusKeys(null);
       setSelectedGlobalFocusLabel('');

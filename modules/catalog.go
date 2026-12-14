@@ -12,7 +12,7 @@ import (
 	"sync"
 )
 
-const Version = "1.4.36"
+const Version = "1.4.37"
 
 //go:embed */module.json
 var manifests embed.FS

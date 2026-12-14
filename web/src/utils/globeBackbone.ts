@@ -1,3 +1,20 @@
+import { hasGlobeCoordinates } from './continents.ts';
+import { clampLat, computeInitialGlobeCamera, DEFAULT_GLOBAL_GLOBE_ZOOM, type GlobeCamera, type GlobeRegionKey } from './globeMath.ts';
+
+type Location = { lat: number; lon: number };
+
+// 全网和单源共用同一个复位点。大区选择优先，缺少坐标时才按可见节点取景。
+export function networkGlobeCamera(
+  region: GlobeRegionKey, source: Location | undefined, nodes: readonly Location[], fitOverview: boolean,
+): GlobeCamera {
+  if (region !== 'GLOBAL') return computeInitialGlobeCamera(region);
+  const zoom = fitOverview ? 1 : DEFAULT_GLOBAL_GLOBE_ZOOM;
+  if (source && hasGlobeCoordinates(source)) {
+    return { lon: source.lon, lat: clampLat(source.lat), zoom };
+  }
+  return { ...computeInitialGlobeCamera(region, undefined, nodes.filter(hasGlobeCoordinates)), zoom };
+}
+
 export type GlobeMetricLabel = 'P50' | 'P95' | 'MAX';
 
 export interface BackboneNodeMetricLike {

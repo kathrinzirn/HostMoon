@@ -163,8 +163,10 @@ export interface Globe3DCanvasProps {
   showAutoRotateToggle?: boolean;
   /** 自定义暂停状态下播放按钮的提示与无障碍名称。 */
   resumeTourLabel?: string;
-  /** 是否默认开启自动缓慢自转并轮番展开/收回各地区节点浮窗（任何用户手动操作后立即退出为标准交互模式） */
+  /** 巡展时轮流聚焦节点，关闭时播放按钮仅控制自转。 */
   autoTour?: boolean;
+  /** 允许未手动播放时随视图自动开始巡展。 */
+  autoPlayTour?: boolean;
   /** 自动动态预览状态变化回调（用于调用方在「全球骨干预览」与「标准源→目标」间无缝切换） */
   onAutoPreviewChange?: (active: boolean) => void;
   /** 左下角自动预览徽章文案（默认「全球骨干」） */
@@ -813,6 +815,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
   showAutoRotateToggle = true,
   resumeTourLabel,
   autoTour = false,
+  autoPlayTour = true,
   onAutoPreviewChange,
   previewBadgeLabel = '全球骨干',
   onFocusNodeChange,
@@ -842,7 +845,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
   const isMobile = useIsMobile();
   const isCoarse = useCoarsePointer();
   const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const canStartTour = autoTour && !prefersReducedMotion;
+  const canStartTour = autoTour && autoPlayTour && !prefersReducedMotion;
   const allowHiResRef = useRef<boolean>(!compact && !isMobile && !isCoarse);
   allowHiResRef.current = !compact && !isMobile && !isCoarse;
   const hiResAtlasRef = useRef<GlobeAtlasData | null>(null);
@@ -1641,7 +1644,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
       tm.cardOpen = false;
       tm.cardAlpha = 0;
       setTourCard(null);
-      if (canStartTour && !compact && !userStoppedTourRef.current) {
+      if ((canStartTour || (autoTour && manualPlaybackRef.current)) && !compact && !userStoppedTourRef.current) {
         // 选择距当前相机球面角距最近的站点作为起点，转向最短最自然
         const stops = tourStopsRef.current;
         if (stops.length > 0) {
@@ -1713,7 +1716,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
       targetCamRef.current = { ...cameraTarget };
       kickRenderRef.current?.();
     }
-  }, [cameraTarget.lon, cameraTarget.lat, cameraTarget.zoom, cameraResetKey, viewRegion, autoTour, compact, exitAutoTour, onPauseAutoRotate]);
+  }, [cameraTarget.lon, cameraTarget.lat, cameraTarget.zoom, cameraResetKey, viewRegion, autoTour, canStartTour, compact, exitAutoTour, onPauseAutoRotate, prefersReducedMotion]);
 
   const handleResetView = useCallback(() => {
     userRoamedRef.current = false;

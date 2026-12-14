@@ -1073,6 +1073,9 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     () => hosts.filter((h) => h.kind === 'agent' && h.status !== 'retired' && h.modules?.net_probe),
     [hosts]
   );
+  const sourceCandidates = useMemo(() => netHosts.map(h => ({
+    id: h.id as string, iata: h.iata, region: h.region, online: onlineHostIds.has(h.id),
+  })), [netHosts, onlineHostIds]);
   const noNetHosts = fleet != null && netHosts.length === 0;
   const hostNameMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -1096,8 +1099,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const [relaySourceHostId, setRelaySourceHostId] = useState<string>(() =>
     readPrefString(VIEW_PREF_KEYS.NETWORK_RELAY_SOURCE_HOST_ID, '')
   );
-  const [srcHostId, setSrcHostId] = useState<string>(() =>
-    readPrefString(VIEW_PREF_KEYS.NETWORK_SRC_HOST_ID, '')
+  // 全球视图从上次确认的平台配置起步，避免临时切源或四网轮播成为下次的起点。
+  const [cachedDefault] = useState(() => readPrefString(VIEW_PREF_KEYS.NETWORK_APPLIED_DEFAULT_SRC_ID, ''));
+  const [srcHostId, setSrcHostId] = useState<string>(() => subTab === 'global'
+    ? pickDefaultSource(sourceCandidates, cachedDefault)?.id ?? ''
+    : readPrefString(VIEW_PREF_KEYS.NETWORK_SRC_HOST_ID, '')
   );
   const [proto, setProto] = useState<string>(() =>
     readPrefString(VIEW_PREF_KEYS.NETWORK_PROTO, 'tcp', NETWORK_PROTOS)
@@ -1403,59 +1409,35 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   }, [loadRelayRules]);
 
 
-  useEffect(() => {
-    if (netHosts.length > 0 && (!srcHostId || !netHosts.some((h) => h.id === srcHostId))) {
-      const preferred = pickDefaultSource(
-        netHosts.map((h) => ({
-          id: h.id,
-          iata: h.iata,
-          region: h.region,
-          online: onlineHostIds.has(h.id),
-        })),
-        serverDefaultSourceId
-      );
-      if (preferred?.id) {
-        setSrcHostId(preferred.id);
-      }
-    }
-    if (agentHosts.length > 0 && (!relaySourceHostId || !agentHosts.some((h) => h.id === relaySourceHostId))) {
-      const preferred =
-        pickDefaultSource(
-          netHosts.map((h) => ({
-            id: h.id,
-            iata: h.iata,
-            region: h.region,
-            online: onlineHostIds.has(h.id),
-          })),
-          serverDefaultSourceId
-        ) || agentHosts[0];
-      if (preferred?.id) {
-        setRelaySourceHostId(preferred.id);
-      }
-    }
-  }, [agentHosts, netHosts, onlineHostIds, srcHostId, relaySourceHostId, serverDefaultSourceId]);
+  const preferredSourceId = useMemo(() => pickDefaultSource(sourceCandidates,
+    serverDefaultLoaded ? serverDefaultSourceId : cachedDefault
+  )?.id ?? '', [sourceCandidates, serverDefaultLoaded, serverDefaultSourceId, cachedDefault]);
 
-  // 当服务端默认观测源配置发生变更（管理员在设置页或 MCP 修改）时，自动同步应用一次，同时保留用户后续手动切换记忆
   useEffect(() => {
-    if (!serverDefaultLoaded || netHosts.length === 0) return;
-    const token = serverDefaultSourceId || '__auto_pek__';
-    const applied = readPrefString(VIEW_PREF_KEYS.NETWORK_APPLIED_DEFAULT_SRC_ID, '');
-    if (applied === token) return;
-    writePrefString(VIEW_PREF_KEYS.NETWORK_APPLIED_DEFAULT_SRC_ID, token);
-    const preferred = pickDefaultSource(
-      netHosts.map((h) => ({
-        id: h.id,
-        iata: h.iata,
-        region: h.region,
-        online: onlineHostIds.has(h.id),
-      })),
-      serverDefaultSourceId
-    );
-    if (preferred?.id && preferred.id !== srcHostId) {
-      setSrcHostId(preferred.id);
-      writePrefString(VIEW_PREF_KEYS.NETWORK_SRC_HOST_ID, preferred.id);
+    if (preferredSourceId && !netHosts.some(h => h.id === srcHostId)) {
+      setSrcHostId(preferredSourceId);
     }
-  }, [serverDefaultLoaded, serverDefaultSourceId, netHosts, onlineHostIds, srcHostId]);
+    if (agentHosts.length && !agentHosts.some(h => h.id === relaySourceHostId)) {
+      setRelaySourceHostId(preferredSourceId || agentHosts[0].id);
+    }
+  }, [agentHosts, netHosts, srcHostId, relaySourceHostId, preferredSourceId]);
+
+  // 本地缓存可能由另一个标签页写入。每次进入全球视图都要在本页确认一次服务端配置。
+  const appliedGlobalDefault = useRef('');
+  useEffect(() => {
+    if (subTab !== 'global') {
+      appliedGlobalDefault.current = '';
+      return;
+    }
+    if (!serverDefaultLoaded || loadedSubTab !== 'global' || !preferredSourceId) return;
+    const token = serverDefaultSourceId || '__auto_pek__';
+    // 已配置的源可能晚于总览进入主机目录。自动模式下的在线状态波动不应抢走视角。
+    const resolved = serverDefaultSourceId && preferredSourceId !== serverDefaultSourceId ? 'pending:' + token : token;
+    if (appliedGlobalDefault.current === resolved) return;
+    appliedGlobalDefault.current = resolved;
+    writePrefString(VIEW_PREF_KEYS.NETWORK_APPLIED_DEFAULT_SRC_ID, token);
+    if (!lockSourceNonce && !geoPanelOpen) setSrcHostId(preferredSourceId);
+  }, [serverDefaultLoaded, serverDefaultSourceId, preferredSourceId, subTab, loadedSubTab, lockSourceNonce, geoPanelOpen]);
 
   // 仅在顶栏主动切换 tcp/icmp 时同步联动中国四网协议视图，避免首次挂载覆盖持久化的中国四网协议选择
   const prevProtoRef = useRef(proto);
@@ -1480,12 +1462,13 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
   // 四网勾选依赖当前源。全球面板按对端身份续接，跨源固定曲线不受影响。
   const prevSrcRef = useRef(srcHostId);
+  const lastChinaSource = useRef<{ id: string; lock: number } | null>(null);
   useEffect(() => {
-    if (prevSrcRef.current && prevSrcRef.current !== srcHostId) {
-      setSelectedLines([]);
-    }
     prevSrcRef.current = srcHostId;
-  }, [srcHostId]);
+    if (subTab !== 'china') return;
+    if (lastChinaSource.current && lastChinaSource.current.id !== srcHostId) setSelectedLines([]);
+    lastChinaSource.current = { id: srcHostId, lock: lockSourceNonce };
+  }, [srcHostId, subTab, lockSourceNonce]);
 
   const compareTargets = useMemo(() => {
     const targets = pinnedLines.map(p => seriesTarget(p.pinKey, p.source_host_id, p));
@@ -1601,10 +1584,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   useEffect(() => {
     if (!srcHostId || loadedSrcHostId !== srcHostId) return;
     const keep = (source: string, key: string) => source !== srcHostId || chinaRouteRecords.has(key);
-    setSelectedLines(prev => {
-      const next = prev.filter(line => chinaRouteRecords.has(pinnedLineKey(srcHostId, line)));
-      return next.length === prev.length ? prev : next;
-    });
+    if (subTab === 'china') {
+      setSelectedLines(prev => {
+        const next = prev.filter(line => chinaRouteRecords.has(pinnedLineKey(srcHostId, line)));
+        return next.length === prev.length ? prev : next;
+      });
+    }
     setPinnedLines(prev => {
       const next = prev.filter(line => keep(line.source_host_id, line.pinKey));
       return next.length === prev.length ? prev : next;
@@ -1620,7 +1605,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       }
       return Array.from(next.values());
     });
-  }, [srcHostId, loadedSrcHostId, chinaRouteRecords]);
+  }, [subTab, srcHostId, loadedSrcHostId, chinaRouteRecords]);
 
   const chinaHasTCP = useMemo(
     () => allChinaEntries.some((x) => x.target.protocol === 'tcp'),
@@ -1633,6 +1618,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
   // 若当前四网 ICMP 已关闭或仅存在单种协议，自动切到可用协议并剔除已禁用的四网 ICMP 对比卡片
   useEffect(() => {
+    if (subTab !== 'china') return;
     if (!chinaISPICMPEnabled && chinaProto === 'icmp') {
       setChinaProto('tcp');
       setSelectedLines((prev) => prev.filter((item) => item.protocol !== 'icmp'));
@@ -1643,7 +1629,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     } else if (chinaProto === 'icmp' && !chinaHasICMP && chinaHasTCP) {
       setChinaProto('tcp');
     }
-  }, [chinaISPICMPEnabled, chinaProto, chinaHasTCP, chinaHasICMP]);
+  }, [subTab, chinaISPICMPEnabled, chinaProto, chinaHasTCP, chinaHasICMP]);
 
   // 切换中国四网 TCP/ICMP 时，智能把当前已选的四网对比卡片同步映射到新协议
   const switchChinaProto = useCallback((nextProto: 'tcp' | 'icmp') => {
@@ -4497,7 +4483,19 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <NetworkHeader host={headerHost} tab={subTab} onChange={setSubTab}>
+      <NetworkHeader host={headerHost} tab={subTab} onChange={next => {
+        if (next === 'global' && subTab !== next) {
+          showBackbone();
+          setSrcHostId(preferredSourceId);
+        } else if (subTab === 'global' && next === 'china') {
+          const last = lastChinaSource.current;
+          if (last && netHosts.some(h => h.id === last.id)) {
+            setSrcHostId(last.id);
+            setLockSourceNonce(last.lock);
+          }
+        }
+        setSubTab(next);
+      }}>
         {isMobile ? (
           <NetworkMobileBar
             subTab={subTab}
