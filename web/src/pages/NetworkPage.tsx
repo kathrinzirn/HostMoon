@@ -4764,7 +4764,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                       )}
                     </>}
                     options={<>
-                      {chinaTargetActions}
                       {healthButton}
                       {chinaSourceIDs.length > 1 && (
                         <ChinaSourceTourButton store={chinaIspStore} touring={chinaSourceTour}
