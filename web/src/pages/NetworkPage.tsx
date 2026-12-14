@@ -4745,8 +4745,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <NetworkHeader host={headerHost} tab={subTab} onChange={setSubTab}
-        chinaCount={allChinaEntries.length} relayCount={relayRules.length} onInteract={holdObservationView}>
+      <NetworkHeader host={headerHost} tab={subTab} onChange={setSubTab} onInteract={holdObservationView}>
         {isMobile ? (
           <NetworkMobileBar
             subTab={subTab}
