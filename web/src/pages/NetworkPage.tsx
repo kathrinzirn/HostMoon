@@ -4205,10 +4205,15 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   );
   const geoDetailPanel = subTab === 'global' && geoPanelOpen && geoInspect && geoActiveTarget && geoSummary && (
     <div onPointerDownCapture={holdObservationView} onKeyDownCapture={holdObservationView} className="@container/link space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className={geoDetailView === 'trace' ? 'hm-route-layout' : 'flex flex-wrap items-center justify-between gap-2'}>
         <LinkDetailTabs view={geoDetailView} chart={geoDetailChartTab} hasTrace={!!activeTrace} hasBandwidth={!!activeGeoBwContext}
           onViewChange={setGeoDetailView} onChartChange={setGeoDetailChartTab} />
-        {traceFamilyPicker && <div className="@max-[460px]/link:hidden">{traceFamilyPicker}</div>}
+        {geoDetailView === 'trace' && activeTrace && (
+          <Suspense fallback={<LoadingPill label="正在加载双向路由…" />}>
+            <GlobalRoutePanel {...activeTrace} familyPicker={traceFamilyPicker} sourceName={currentSourceName}
+              targetName={hostNameMap.get(activeTrace.targetHostId) || cleanTargetName(geoActiveTarget.target_name)} />
+          </Suspense>
+        )}
         {geoDetailView === 'latency' && (
           <GlassButton
             size="sm"
@@ -4429,12 +4434,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
       </div>
 
-      {geoDetailView === 'trace' && activeTrace && (
-        <Suspense fallback={<LoadingPill label="正在加载双向路由…" />}>
-          <GlobalRoutePanel {...activeTrace} familyPicker={traceFamilyPicker} sourceName={currentSourceName}
-            targetName={hostNameMap.get(activeTrace.targetHostId) || cleanTargetName(geoActiveTarget.target_name)} />
-        </Suspense>
-      )}
       {activeGeoBwContext && (
         <div hidden={geoDetailView !== 'bandwidth'}>
           <Suspense fallback={<div className="hm-card p-6 text-center text-xs text-[var(--hm-muted)]">正在加载双向带宽测速面板…</div>}>
@@ -4466,10 +4465,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           </Suspense>
         </div>
       )}
-      <details className="hm-card-subtle p-2.5 space-y-2">
-        <summary className="cursor-pointer text-xs text-[var(--hm-muted)]">
-          {geoDetailView === 'trace' ? '探测选项' : '目标、协议与地址族'}
-        </summary>
+      {geoDetailView !== 'trace' && <details className="hm-card-subtle p-2.5 space-y-2">
+        <summary className="cursor-pointer text-xs text-[var(--hm-muted)]">目标、协议与地址族</summary>
         {allGeoCityEntries.length > 1 && (() => {
           const severeCityCount = allGeoCityEntries.filter((c) => isSevereState(c.worstState)).length;
           const hasAnyAlertCity =
@@ -4787,7 +4784,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             <Waypoints /> 中继设置
           </GlassButton>
         )}
-      </details>
+      </details>}
     </div>
   );
 
@@ -5345,8 +5342,10 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             <GlobalGlobeStage
               open={geoPanelOpen}
               toolbar={<GlobalMapToolbar region={geoFocusRegion} onRegionChange={next => { setGeoFocusRegion(next); setRegionFocusRequest(n => n + 1); }} picker={geoSourcePicker}>
-                <Switch size="sm" label="中国四网观测点" labelSide="left" aria-label="显示中国四网观测点"
-                  checked={showChinaPoints} onChange={toggleChinaPoints} />
+                <label className="inline-flex h-7 cursor-pointer items-center gap-2 whitespace-nowrap text-[11px] font-medium">
+                  中国四网观测点
+                  <Switch size="sm" aria-label="显示中国四网观测点" checked={showChinaPoints} onChange={toggleChinaPoints} />
+                </label>
               </GlobalMapToolbar>}
               onClose={() => setGeoPanelOpen(false)}
               panel={geoDetailPanel}

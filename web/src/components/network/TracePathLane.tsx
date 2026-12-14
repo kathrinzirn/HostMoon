@@ -1,7 +1,8 @@
 import { useId, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, CircleDashed, GitFork, Route } from 'lucide-react';
 import { fmtMs } from '../../api';
-import type { TracePathStop } from '../../utils/networkTracePath';
+import { traceHopNetwork, type TracePathStop } from '../../utils/networkTracePath';
+import type { HopTier } from '../../utils/networkColors';
 import { observedASPath, traceEndpointLabel, traceProtocolLabel, traceStatusText, type TraceDirection } from '../../utils/networkTraceHistory';
 import './trace-path.css';
 
@@ -13,7 +14,6 @@ interface LaneProps {
   to: string;
   visitor: boolean;
   reverse?: boolean;
-  detail: boolean;
   maxRtt: number;
 }
 
@@ -42,7 +42,7 @@ function RouteProfile({ stops, maxRtt, active }: { stops: TracePathStop[]; maxRt
 
   if (points.length < 2) return null;
   return (
-    <div className="hm-route-profile" title="各跳平均 RTT · 多个地址取最低均值，空心点表示未响应">
+    <div className="hm-route-profile" title="各跳平均 RTT · 多个地址取最低均值，短线表示该跳没有回包">
       <svg viewBox="0 0 300 52" preserveAspectRatio="none" role="img" aria-label="逐跳 RTT">
         <defs>
           <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
@@ -65,52 +65,70 @@ function RouteProfile({ stops, maxRtt, active }: { stops: TracePathStop[]; maxRt
       {points.map(p => (
         <i key={p.ttl} aria-hidden="true" className={p.ms === null ? 'no-reply' : ''}
           data-active={active && p.ttl >= active.start && p.ttl <= active.end || undefined}
-          title={`TTL ${p.ttl} · ${p.ms === null ? '未响应' : fmtMs(p.ms, true)}`}
+          title={`TTL ${p.ttl} · ${p.ms === null ? '无回包' : fmtMs(p.ms, true)}`}
           style={{ left: `${p.x / 3}%`, top: `${p.y / 52 * 100}%` }} />
       ))}
     </div>
   );
 }
 
+function HopASN({ asn, tier }: { asn: string; tier?: HopTier }) {
+  const name = tier === 'premium' ? 'Premium' : tier === 'direct' ? 'Direct' : '';
+  return (
+    <span className="hm-route-asn" data-tier={tier} title={name ? `AS${asn} · ${name}` : undefined}>
+      AS{asn}{name && <span className="sr-only"> · {name}</span>}
+    </span>
+  );
+}
+
 function HopDetails({ hops, visitor }: { hops: TracePathStop['hops']; visitor: boolean }) {
   return (
     <ol className="hm-route-hops">
-      {hops.map((h, i) => (
-        <li key={i}>
-          <span className="font-mono text-[var(--hm-muted)]" title="TTL">{h.ttl}</span>
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <span className="font-mono">{h.timeout ? '未响应' : h.ip || '地址已隐藏'}</span>
-            {!h.timeout && (
-              <span className="block text-[var(--hm-muted)]">
-                {h.asn && <span className="mr-1.5 text-[var(--route-ink)]">AS{h.asn}</span>}
-                {!visitor && [h.location, h.isp || h.org].filter(Boolean).join(' · ')}
-                {!visitor && h.hostname && <span className="block">{h.hostname}</span>}
-              </span>
-            )}
-          </span>
-          <span className="text-right font-mono whitespace-nowrap" title="平均 RTT">
-            {h.timeout ? '—' : fmtMs(h.rtt_ms, true)}
-            <span className={`block ${h.loss_pct > 0 ? 'text-hm-warn' : 'text-[var(--hm-muted)]'}`} title="探针未响应率">
-              {Number.isFinite(h.loss_pct) ? `${Math.round(h.loss_pct)}%` : '—'}
+      {hops.map((h, i) => {
+        const { asn, tier } = traceHopNetwork(h, visitor);
+        return (
+          <li key={i}>
+            <span className="font-mono text-[var(--hm-muted)]" title="TTL">{h.ttl}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <span className="font-mono">{h.timeout ? <span aria-label="无回包">···</span> : h.ip || '地址已隐藏'}</span>
+              {!h.timeout && (
+                <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[var(--hm-muted)]">
+                  {asn && <HopASN asn={asn} tier={tier} />}
+                  {!visitor && [h.location, h.isp || h.org].filter(Boolean).join(' · ')}
+                  {!visitor && h.hostname && <span className="w-full">{h.hostname}</span>}
+                </span>
+              )}
             </span>
-          </span>
-        </li>
-      ))}
+            <span className="text-right font-mono whitespace-nowrap" title="平均 RTT">
+              {h.timeout ? '—' : fmtMs(h.rtt_ms, true)}
+              <span className={`block ${h.loss_pct > 0 ? 'text-hm-warn' : 'text-[var(--hm-muted)]'}`} title="探针丢包率">
+                {Number.isFinite(h.loss_pct) ? `${Math.round(h.loss_pct)}%` : '—'}
+              </span>
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
 
-export function TracePathLane({ data, stops, label, from, to, visitor, reverse, detail, maxRtt }: LaneProps) {
+export function TracePathLane({ data, stops, label, from, to, visitor, reverse, maxRtt }: LaneProps) {
   const [active, setActive] = useState<number>();
   const responded = data.status === 'reached' || data.status === 'observed';
   const egress = data.used_public_egress;
   const status = egress && responded ? '出口有响应' : traceStatusText[data.status];
   const Icon = reverse ? ArrowDownLeft : ArrowUpRight;
-  const path = detail ? observedASPath(data) : [];
+  const endpoint = !visitor && data.target_addr
+    ? traceEndpointLabel(data.target_addr, data.target_port, data.protocol) : '';
+  const routeHint = [
+    `${from} → ${to} · ${traceProtocolLabel(data.protocol)}`,
+    endpoint && `${egress ? '公网出口' : '入口'} ${endpoint}`,
+    observedASPath(data).join(' → '),
+  ].filter(Boolean).join('\n');
   return (
     <section aria-label={label} className={`hm-route-lane ${reverse ? 'hm-route-back' : ''}`}>
       <div className="hm-route-head">
-        <span className="hm-route-glyph" title={`${from} → ${to}`}><Icon size={16} strokeWidth={2.35} /></span>
+        <span className="hm-route-glyph" title={routeHint}><Icon size={16} strokeWidth={2.35} /></span>
         <strong className="text-[13px]">{label}</strong>
         {data.hop_count > 0 && <span className="text-[11px] text-[var(--hm-muted)]">{data.hop_count} 跳</span>}
         <div className="ml-auto flex min-w-0 items-center gap-1.5" title={status}>
@@ -123,36 +141,32 @@ export function TracePathLane({ data, stops, label, from, to, visitor, reverse, 
             : <span className="inline-flex items-center gap-1 text-[11px] text-hm-warn"><CircleDashed size={13} />{data.status === 'partial' ? '部分响应' : status}</span>}
         </div>
       </div>
-      {detail ? (
-        <>
-          <div className="space-y-1 px-3.5 pb-3 text-[11px] leading-relaxed text-[var(--hm-muted)] [overflow-wrap:anywhere]">
-            <div className="font-medium text-[var(--hm-text)]">{from} → {to}</div>
-            <div>{traceProtocolLabel(data.protocol)} · {status}{!visitor && data.target_addr && (
-              <span className="font-mono"> · {egress ? '公网出口' : '入口'} {traceEndpointLabel(data.target_addr, data.target_port, data.protocol)}</span>
-            )}</div>
-            {path.length > 0 && <div className="text-[var(--route-ink)] font-mono">{path.join(' → ')}</div>}
-            {!visitor && data.error && <p className="text-hm-warn">{data.error}</p>}
-          </div>
-          {!!data.hops?.length && <HopDetails hops={data.hops} visitor={visitor} />}
-        </>
-      ) : stops.length > 0 ? (
+      {!visitor && data.error && <p className="px-3.5 pb-2 text-[11px] text-hm-warn [overflow-wrap:anywhere]">{data.error}</p>}
+      {stops.length > 0 ? (
         <>
           <RouteProfile stops={stops} maxRtt={maxRtt} active={stops.find(s => s.start === active)} />
           <div className="hm-route-path">
-            {stops.map(stop => (
+            {stops.map(stop => stop.kind === 'timeout' ? (
+              <div key={stop.start} className="hm-route-gap" role="img"
+                title={`TTL ${ttlText(stop)} · ${stop.profile.length} 跳无回包`}
+                aria-label={`TTL ${ttlText(stop)}，${stop.profile.length} 跳无回包`}
+                onMouseEnter={() => setActive(stop.start)} onMouseLeave={() => setActive(undefined)}>
+                <span className="hm-route-gap-mark" aria-hidden="true" />
+                {stop.profile.length > 1 && <span>{stop.profile.length} 跳</span>}
+              </div>
+            ) : (
               <details key={stop.start} onMouseEnter={() => setActive(stop.start)} onMouseLeave={() => setActive(undefined)}
                 onFocus={() => setActive(stop.start)} onBlur={() => setActive(undefined)}>
-                <summary title={`TTL ${ttlText(stop)} · 逐跳详情`}>
+                <summary title={`TTL ${ttlText(stop)} · 展开节点`}>
                   <span className={`hm-route-station is-${stop.kind}`} aria-hidden="true" />
                   <span className="sr-only">TTL {ttlText(stop)} </span>
                   <span className="min-w-0 flex items-center gap-1.5">
-                    {stop.label && <span className={`truncate ${stop.kind === 'timeout' ? 'text-[var(--hm-muted)]' : 'font-medium'}`}>{stop.label}</span>}
-                    {stop.asn && <span className={`truncate tabular-nums ${stop.label ? 'text-[11px] text-[var(--hm-muted)]' : 'font-medium'}`}>AS{stop.asn}</span>}
-                    {stop.kind === 'timeout' && stop.end > stop.start && <span className="text-[11px] text-[var(--hm-muted)]">×{stop.end - stop.start + 1}</span>}
+                    {stop.label && <span className="truncate font-medium">{stop.label}</span>}
+                    {stop.asn && <HopASN asn={stop.asn} tier={stop.tier} />}
                     {stop.multiple && <GitFork className="shrink-0 text-[var(--hm-muted)]" size={12} aria-label="同一跳有多个响应" />}
                   </span>
                   <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11.5px] text-[var(--hm-text-secondary)]">
-                    {stop.loss !== null && <i className="size-1.5 rounded-full bg-[var(--hm-caution)]" title={`未响应率最高 ${Math.round(stop.loss)}%`} />}
+                    {stop.loss !== null && <i className="size-1.5 rounded-full bg-[var(--hm-caution)]" title={`探针丢包率最高 ${Math.round(stop.loss)}%`} />}
                     {stop.rtt === null ? '—' : fmtMs(stop.rtt, true)}
                   </span>
                   <ChevronDown className="hm-route-more" size={12} />

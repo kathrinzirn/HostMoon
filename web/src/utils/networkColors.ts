@@ -248,7 +248,9 @@ const DIRECT_DOMESTIC_ASNS = new Set([
  * - 国内普通骨干及常规直连网（163 / 4837 / CMNET / CMI / CERNET 等）：蓝色
  * - 其他国际或第三方运营商：黑色（浅色模式深黑 / 深色模式默认高对比度主文字色）
  */
-export function hopAsnTextClass(asn?: string, tag?: string): string {
+export type HopTier = 'premium' | 'direct';
+
+export function hopAsnTier(asn?: string, tag?: string): HopTier | undefined {
   const num = String(asn || '')
     .trim()
     .toUpperCase()
@@ -268,7 +270,7 @@ export function hopAsnTextClass(asn?: string, tag?: string): string {
     t === 'CUP' ||
     PREMIUM_ASNS.has(num)
   ) {
-    return 'text-amber-400';
+    return 'premium';
   }
 
   if (
@@ -280,9 +282,14 @@ export function hopAsnTextClass(asn?: string, tag?: string): string {
     t === 'CERNET2' ||
     DIRECT_DOMESTIC_ASNS.has(num)
   ) {
-    return 'text-sky-400';
+    return 'direct';
   }
+}
 
+export function hopAsnTextClass(asn?: string, tag?: string): string {
+  const tier = hopAsnTier(asn, tag);
+  if (tier === 'premium') return 'text-amber-400';
+  if (tier === 'direct') return 'text-sky-400';
   return 'text-[var(--hm-text)]';
 }
 

@@ -79,7 +79,7 @@ export function traceEndpointLabel(addr: string, port?: number, protocol?: Globa
 export const traceStatusText: Record<TraceDirectionStatus, string> = {
   reached: '终点有响应',
   partial: '仅中途响应',
-  timeout: '全程无响应',
+  timeout: '全程超时',
   failed: '采集失败',
   unavailable: '方向不可用',
   observed: '已采集',

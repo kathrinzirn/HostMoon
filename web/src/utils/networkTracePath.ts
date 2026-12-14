@@ -1,4 +1,5 @@
 import type { TraceDirection, TraceHistoryHop } from './networkTraceHistory';
+import { hopAsnTier, type HopTier } from './networkColors.ts';
 
 export interface TracePathStop {
   start: number;
@@ -8,6 +9,7 @@ export interface TracePathStop {
   multiple: boolean;
   label: string;
   asn: string;
+  tier?: HopTier;
   rtt: number | null;
   kind: 'network' | 'private' | 'timeout' | 'unknown' | 'mixed';
   loss: number | null;
@@ -42,6 +44,15 @@ function isPrivate(h: TraceHistoryHop) {
   return /内网|局域网|私有地址|\b(?:RFC\s?(?:1918|6598)|private|LAN)\b/i.test(h.location || '');
 }
 
+/** 合并行和展开的每个响应使用同一套规则，内网、空跳和未公开的地址不显示等级。 */
+export function traceHopNetwork(h: TraceHistoryHop, visitor: boolean) {
+  const internal = !visitor && isPrivate(h);
+  const hidden = visitor && !publicPrefix.test(h.ip || '');
+  const asn = h.timeout || internal || hidden ? '' : numericASN(h.asn);
+  const tier = asn ? hopAsnTier(asn, visitor ? undefined : h.tag) : undefined;
+  return { internal, asn, tier };
+}
+
 function cityLabel(h: TraceHistoryHop) {
   const location = (h.location || '').trim().replace(/\s*·\s*人工标定$/, '');
   if (!location || location === h.org || location === h.isp || location === h.hostname || /^n\/?a$/i.test(location)) return '';
@@ -53,15 +64,14 @@ function cityLabel(h: TraceHistoryHop) {
 
 function summarizeTTL(ttl: number, hops: TraceHistoryHop[], visitor: boolean): TracePathStop {
   const stop: TracePathStop = {
-    start: ttl, end: ttl, hops, kind: 'timeout', label: '未响应', asn: '', rtt: null, loss: null,
+    start: ttl, end: ttl, hops, kind: 'timeout', label: '', asn: '', rtt: null, loss: null,
     profile: [], multiple: false,
   };
   for (const h of hops) {
     if (h.timeout) continue;
     if (h.loss_pct > 0 && h.loss_pct <= 100) stop.loss = Math.max(stop.loss ?? 0, h.loss_pct);
     if (Number.isFinite(h.rtt_ms) && h.rtt_ms >= 0) stop.rtt = Math.min(stop.rtt ?? Infinity, h.rtt_ms);
-    const internal = !visitor && isPrivate(h);
-    const asn = internal ? '' : numericASN(h.asn);
+    const { internal, asn, tier } = traceHopNetwork(h, visitor);
     const city = visitor || internal ? '' : cityLabel(h);
     const kind = internal ? 'private' : asn || city ? 'network' : 'unknown';
     const label = internal ? '内网' : city || (asn ? '' : '未知');
@@ -69,8 +79,10 @@ function summarizeTTL(ttl: number, hops: TraceHistoryHop[], visitor: boolean): T
       stop.kind = kind;
       stop.label = label;
       stop.asn = asn;
+      stop.tier = tier;
     } else {
       stop.multiple = true;
+      if (stop.tier !== tier || stop.asn !== asn) stop.tier = undefined;
       // 同一跳的多个响应不能拼成一个路由器。不同城市或 AS 单列，只呈现共同属性。
       if (stop.kind !== kind || stop.label !== label || stop.asn !== asn) {
         stop.kind = 'mixed';
@@ -95,12 +107,13 @@ export function buildTracePath(data: TraceDirection, visitor: boolean): TracePat
   for (const [ttl, hops] of [...groups].sort(([a], [b]) => a - b)) {
     const next = summarizeTTL(ttl, hops, visitor);
     const prev = stops.at(-1);
-    if (prev && next.kind !== 'mixed' && prev.end + 1 === ttl && prev.kind === next.kind && prev.asn === next.asn && prev.label === next.label) {
+    if (prev && next.kind !== 'mixed' && prev.end + 1 === ttl && prev.kind === next.kind &&
+        prev.asn === next.asn && prev.label === next.label && prev.tier === next.tier) {
       prev.end = ttl;
       prev.hops.push(...hops);
       prev.profile.push(...next.profile);
       prev.multiple ||= next.multiple;
-      // 组尾实测 RTT，不对跳点取平均或插值。保留整组最高的非零未响应率。
+      // 组尾实测 RTT，不对跳点取平均或插值。保留整组最高的非零丢包率。
       if (next.rtt !== null) prev.rtt = next.rtt;
       if (next.loss !== null) prev.loss = Math.max(prev.loss ?? 0, next.loss);
     } else {

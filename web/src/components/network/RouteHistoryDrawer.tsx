@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeftRight, ListTree, RefreshCw, Route, Settings2, Waypoints } from 'lucide-react';
+import { ArrowLeftRight, RefreshCw, Route, Settings2 } from 'lucide-react';
 import { apiFetch, fmtMs, fmtTime } from '../../api';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useVisibilityRefresh } from '../../hooks/useVisibilityRefresh';
@@ -8,7 +8,7 @@ import { formatFamilyLabel } from '../../utils/networkLabels';
 import { buildTracePath } from '../../utils/networkTracePath';
 import {
   compareTraceRound, traceEgressNotice, traceEndpointLabel, traceProtocolLabel, traceStatusText,
-  type RouteHistory, type TraceDirection, type TraceLink, type TraceRound,
+  type RouteHistory, type TraceDirection, type TraceLink,
 } from '../../utils/networkTraceHistory';
 import { SegmentedControl } from '../SegmentedControl';
 import { SelectDropdown } from '../SelectDropdown';
@@ -77,29 +77,6 @@ function directionSummary(d: TraceDirection) {
   return d.hop_count > 0 ? `${d.hop_count} 跳${rtt}` : traceStatusText[d.status];
 }
 
-function Comparison({ round, visitor }: { round: TraceRound; visitor: boolean }) {
-  const comparison = compareTraceRound(round);
-  if (!round.reverse || (!visitor && !comparison)) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs tabular-nums" aria-label="同轮去回程对比">
-      {visitor && <>
-        <span className="font-medium text-hm-accent">去程 {directionSummary(round.forward)}</span>
-        <span className="font-medium text-hm-ok">回程 {directionSummary(round.reverse)}</span>
-      </>}
-      {comparison && (
-        <>
-          {comparison.delta !== null && (
-            <span title="回程 RTT 减去去程 RTT">RTT 差（回 − 去）{comparison.delta > 0 ? '+' : ''}{comparison.delta.toFixed(1)} ms</span>
-          )}
-          <span className="text-[var(--hm-muted)] [overflow-wrap:anywhere]" title="将回程按同一地理方向对齐后，仅比较可见 AS，缺失的跳点可能造成差异">
-            {comparison.path}
-          </span>
-        </>
-      )}
-    </div>
-  );
-}
-
 // 切换任一端或地址族时同步丢弃旧轮次、请求和操作状态，避免新标签短暂显示旧结果。
 export function GlobalRoutePanel(props: GlobalRouteProps) {
   return <RouteHistoryView key={JSON.stringify([props.sourceHostId, props.targetHostId, props.family])} {...props} />;
@@ -120,7 +97,6 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
   const [selectedAt, setSelectedAt] = useState('');
   const [direction, setDirection] = useState<'forward' | 'reverse'>('forward');
   const [configuring, setConfiguring] = useState(false);
-  const [detail, setDetail] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -200,7 +176,7 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
   const { round, forward, reverse, maxRtt } = useMemo(() => {
     const forward = selected ? buildTracePath(selected.forward, visitor) : [];
     const reverse = selected?.reverse ? buildTracePath(selected.reverse, visitor) : [];
-    // 游客分组、逐跳列表和 AS 对比复用同一组过滤后的跳点。
+    // 游客路径和 AS 对比始终使用同一组已脱敏的跳点。
     const round = selected && {
       ...selected,
       forward: { ...selected.forward, hops: forward.flatMap(s => s.hops) },
@@ -213,12 +189,13 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
   const currentMethod = traceProtocolLabel(history?.protocol);
   const recordedMethod = traceProtocolLabel(round?.forward.protocol);
   const actionTitle = `立即追踪 · ${currentMethod}`;
-  const detailButton = round && (
-    <button className="hm-route-action" type="button" onClick={() => setDetail(v => !v)} aria-pressed={detail}
-      aria-label="逐跳明细" title={detail ? '返回路径概览' : '逐跳明细'}>
-      {detail ? <Waypoints size={16} /> : <ListTree size={16} />}
-    </button>
-  );
+  const comparison = round && compareTraceRound(round);
+  const historyHint = [
+    round && `采集历史 · ${fmtTime(round.collected_at)} · ${recordedMethod}`,
+    comparison?.delta != null && `回程 − 去程 ${comparison.delta > 0 ? '+' : ''}${comparison.delta.toFixed(1)} ms`,
+    comparison?.path,
+    traceEgressNotice(round, family),
+  ].filter(Boolean).join('\n');
   const refreshButton = (
     <button className="hm-route-action" type="button" onClick={refresh} disabled={starting} title="刷新路由" aria-label="刷新路由">
       <RefreshCw size={15} className={busy ? 'motion-safe:animate-spin' : ''} />
@@ -226,8 +203,8 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
   );
   const picker = round ? (
     <SelectDropdown
-      title={`采集历史 · ${fmtTime(round.collected_at)} · ${recordedMethod}`} sheetTitle="采集历史" className="min-w-0 max-w-full"
-      buttonClassName="!text-xs tabular-nums !px-2.5"
+      title={historyHint} sheetTitle="采集历史" className="hm-route-round min-w-0 max-w-full"
+      buttonClassName="!text-xs tabular-nums !px-2.5 @max-[760px]/link:!px-1.5 @max-[760px]/link:!gap-1 @max-[760px]/link:!text-[11px]"
       value={round.collected_at} onChange={v => setSelectedAt(v === items[0].collected_at ? '' : v)}
       options={items.map((r, index) => ({
         value: r.collected_at,
@@ -244,7 +221,6 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
         { value: 'reverse', label: '回程' },
       ]} />
   );
-  const egressNotice = traceEgressNotice(round, family);
   const content = (
     <>
       {error && <p role="alert" className="text-hm-error">{error}</p>}
@@ -253,7 +229,7 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
         <>
           {!visitor && history.last_error && <p role="alert" className="text-hm-error">{history.last_error}</p>}
           {busy && <p role="status" className="sr-only">采集完成后自动刷新</p>}
-          {!visitor && (detail || !round) && (
+          {!visitor && !round && (
             <div className="space-y-1.5 px-1 text-[11px] leading-relaxed empty:hidden [overflow-wrap:anywhere]">
               {history.selected && (
                 <p className="text-[var(--hm-muted)]">
@@ -264,24 +240,21 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
               )}
               <EndpointNote node={history.source} family={family} port={history.source_port} protocol={history.protocol} />
               <EndpointNote node={history.target} family={family} port={history.target_port} protocol={history.protocol} />
-              {history.reason && <p className="text-[var(--hm-muted)]">{formatFamilyLabel(family)} · {history.reason}</p>}
-              {history.warning && <p className="text-hm-warn">{history.warning}</p>}
             </div>
           )}
+          {!visitor && history.reason && <p className="px-1 text-[11px] text-[var(--hm-muted)]">{formatFamilyLabel(family)} · {history.reason}</p>}
+          {!visitor && history.warning && <p className="px-1 text-[11px] text-hm-warn">{history.warning}</p>}
           {round ? (
-            <>
-              {detail && egressNotice && <p className="px-1 text-[11px] text-[var(--hm-muted)]">{egressNotice}</p>}
-              {detail && <Comparison visitor={visitor} round={round} />}
-              <div key={round.collected_at} className={`grid min-w-0 items-start gap-3 ${both && !compact ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                {(!compact || !both || direction === 'forward') && <TracePathLane stops={forward} detail={detail} maxRtt={maxRtt} label={both ? '去程' : '路由追踪'}
-                  data={round.forward} from={sourceName} to={targetName} visitor={visitor} />}
-                {round.reverse && (!compact || direction === 'reverse') && <TracePathLane stops={reverse} detail={detail} maxRtt={maxRtt} label="回程" data={round.reverse}
-                  from={targetName} to={sourceName} visitor={visitor} reverse />}
-              </div>
-              {detail && visitor && (
-                <p className="px-1 text-[11px] text-[var(--hm-muted)]">地址已脱敏。相同前缀可能属于不同跳点。</p>
+            <div key={round.collected_at} className={`grid min-w-0 items-start gap-3 ${both && !compact ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {(!compact || !both || direction === 'forward') && (
+                <TracePathLane stops={forward} maxRtt={maxRtt} label={both ? '去程' : '路由追踪'}
+                  data={round.forward} from={sourceName} to={targetName} visitor={visitor} />
               )}
-            </>
+              {round.reverse && (!compact || direction === 'reverse') && (
+                <TracePathLane stops={reverse} maxRtt={maxRtt} label="回程" data={round.reverse}
+                  from={targetName} to={sourceName} visitor={visitor} reverse />
+              )}
+            </div>
           ) : !busy && (
             <div className="hm-card-subtle space-y-2 px-4 py-8 text-center text-[var(--hm-muted)]">
               <Route className="mx-auto size-6 opacity-60" />
@@ -296,24 +269,19 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
     <Sheet open onClose={props.onClose} variant="full" desktop="dialog" desktopMaxWidth={!both && round ? 'max-w-2xl' : 'max-w-6xl'}
       title={<span className="flex items-center gap-2"><Route className="size-4 text-hm-accent" />{both ? '双向路由追踪' : '逐跳路由'}</span>}
       subtitle={`${sourceName} ${both ? '↔' : '→'} ${targetName} · ${recordedMethod} · ${formatFamilyLabel(family)}`}
-      bodyClassName="space-y-3 text-xs text-[var(--hm-text)]" headerActions={<div className="flex">{detailButton}{refreshButton}</div>}>
+      bodyClassName="space-y-3 text-xs text-[var(--hm-text)]" headerActions={refreshButton}>
       <div className="flex flex-wrap items-center justify-between gap-2">{picker}{directionPicker}</div>
       {content}
     </Sheet>
   );
 
   return (
-    <section ref={panel} aria-label="双向路由追踪" className="min-w-0 space-y-2.5 text-xs text-[var(--hm-text)]">
-      <div className="hidden items-center justify-between gap-2 @max-[460px]/link:flex">
-        {props.familyPicker}
-        {directionPicker}
-      </div>
+    <>
+      <div className="hm-route-time">{picker}{refreshButton}</div>
       <div className="hm-route-tools">
-        {picker}
-        {refreshButton}
-        {directionPicker && <div className="ml-1 @max-[460px]/link:hidden">{directionPicker}</div>}
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          {detailButton}
+        <div className="hm-route-family">{props.familyPicker}</div>
+        {directionPicker}
+        <div className="hm-route-commands">
           {history?.can_configure && (
             <button type="button" className="hm-route-action" onClick={() => setConfiguring(true)}
               title="配置链路" aria-label="配置链路"><Settings2 size={16} /></button>
@@ -323,13 +291,15 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
               title={actionTitle} aria-label={busy ? '采集中' : '立即追踪'}
               icon={<ArrowLeftRight />} iconPosition="start" disabled={busy} onClick={run}>
               <span className="@max-[338px]/link:hidden">
-                {busy ? '采集中' : <>{currentMethod !== 'TCP' && <span className="@max-[530px]/link:hidden">{currentMethod} </span>}追踪</>}
+                {busy ? '采集中' : <>{currentMethod !== 'TCP' && <span className="@max-[760px]/link:hidden">{currentMethod} </span>}追踪</>}
               </span>
             </GlassButton>
           )}
         </div>
       </div>
-      {content}
+      <section ref={panel} aria-label="双向路由追踪" className="w-full min-w-0 space-y-2.5 text-xs text-[var(--hm-text)]">
+        {content}
+      </section>
       {configuring && history?.can_configure && (
         <Sheet open onClose={() => setConfiguring(false)} variant="full" desktop="dialog" desktopMaxWidth="max-w-7xl"
           title="配置双向路由" subtitle={`${sourceName} ↔ ${targetName} · ${currentMethod} · ${formatFamilyLabel(family)}`}>
@@ -339,6 +309,6 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
           </Suspense>
         </Sheet>
       )}
-    </section>
+    </>
   );
 }

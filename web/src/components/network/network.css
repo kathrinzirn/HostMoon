@@ -112,8 +112,10 @@
 /* Keep the control groups and the independently scrollable source strip inside the globe. */
 .hm-globe-control-actions { margin-left: auto; }
 @container globe-tools (max-width: 760px) {
-  .hm-globe-control-actions { margin-left: 0; }
+  .hm-china-globe-stage .hm-globe-control-actions { margin-left: 0; }
 }
+.hm-global-globe-stage .hm-globe-control-actions { justify-content: flex-end; }
+.hm-global-globe-stage .hm-globe-control-actions > .hm-pill-btn { font-size: 11px; }
 @container globe-tools (max-width: 480px) {
   .hm-globe-navigation {
     overflow-x: auto;
