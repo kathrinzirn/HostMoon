@@ -92,13 +92,13 @@
   justify-content: flex-end;
 }
 @container card (245px <= width < 465px) {
-  .hm-route-cell .hm-route-path {
+  .hm-route-cell .hm-matrix-route-path {
     justify-content: center;
     flex-direction: column;
     gap: 2px;
   }
-  .hm-route-cell .hm-route-path > * { max-width: 100%; }
-  .hm-route-cell .hm-route-path > span { text-align: center; }
+  .hm-route-cell .hm-matrix-route-path > * { max-width: 100%; }
+  .hm-route-cell .hm-matrix-route-path > span { text-align: center; }
 }
 @container card (245px <= width < 372px) {
   .hm-route-cell .hm-route-reading {
@@ -219,7 +219,7 @@
 .hm-observation-tools .hm-globe-control-actions { margin-left: auto; }
 .hm-observation-tools > [role="radiogroup"] { flex-shrink: 0; }
 .hm-observation-tools .hm-globe-navigation .hm-seg-option { padding-inline: 8px; }
-.hm-globe-window-body:has(> .hm-global-globe-stage),
+.hm-globe-window-body:has(> .hm-global-globe-stage, > .hm-china-globe-stage), .hm-china-details,
 .hm-observation-header { scroll-margin-top: calc(var(--hm-sticky-top, 68px) + 12px); }
 [data-globe-window-fullscreen] .hm-observation-header { scroll-margin-top: 8px; }
 .hm-observation-bar {

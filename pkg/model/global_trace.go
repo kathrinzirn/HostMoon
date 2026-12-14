@@ -157,6 +157,7 @@ type GlobalTraceDirection struct {
 
 // GlobalTraceRound 存储时以 A 为起点，读取时按当前观测源调整去回程，不改变逐跳顺序。
 type GlobalTraceRound struct {
+	HistoryID   int64                `json:"history_id,omitempty"` // 管理端历史记录主键，区分同一毫秒内的多轮采集。
 	CollectedAt time.Time            `json:"collected_at"`
 	Forward     GlobalTraceDirection `json:"forward"`
 	Reverse     GlobalTraceDirection `json:"reverse"`

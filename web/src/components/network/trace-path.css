@@ -1,41 +1,62 @@
-/* 双向路由概览。曲线、方向标及路径共用同一组主题色。 */
-.hm-route-layout {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-}
-.hm-route-layout > section { grid-column: 1 / -1; }
-.hm-route-time, .hm-route-tools, .hm-route-commands {
+/* 同一套全球与四网工具栏。空间不足时把操作组整行放在视图选择下方。 */
+.hm-route-layout, .hm-route-time, .hm-route-tools, .hm-route-commands, .hm-route-family, .hm-route-round {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
-.hm-route-time { justify-content: flex-end; }
-.hm-route-tools { gap: 8px; }
+.hm-route-layout { flex-wrap: wrap; gap: 8px; }
+.hm-route-layout > section { flex: 1 0 100%; }
+.hm-route-layout > .hm-scroll-x { margin-right: auto; }
+.hm-route-tools { gap: 7px; flex-wrap: wrap; }
 .hm-route-commands { margin-left: auto; }
 .hm-route-commands:empty { display: none; }
-.hm-route-family { display: flex; }
-@container link (width < 760px) {
-  .hm-route-layout { column-gap: 6px; }
+.hm-route-round {
+  cursor: pointer;
+  height: 30px;
+  padding: 0 8px;
+  gap: 6px;
+  color: var(--hm-text);
+  font-weight: 550;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border-radius: var(--hm-control-radius);
+  border: 1px solid var(--hm-border-strong);
+}
+.hm-route-round svg, .hm-route-round:hover { color: var(--hm-accent); }
+.hm-route-round[aria-expanded="true"] { background: var(--hm-accent-soft); color: var(--hm-accent); border-color: var(--hm-accent); }
+.hm-route-round[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.hm-trace-selection, .hm-china-route-note summary { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hm-trace-selection { flex-wrap: wrap; font-size: 11px; color: var(--hm-muted); padding-inline: 4px; }
+.hm-trace-selection b { color: var(--hm-gold-text); font-weight: 550; }
+.hm-trace-selection .hm-cal-link { margin-left: auto; cursor: pointer; color: var(--hm-accent); }
+.hm-trace-selection .hm-trace-diff { max-width: 100%; }
+.hm-china-route-note { font-size: 11px; color: var(--hm-muted); }
+.hm-china-route-note summary { cursor: pointer; padding-inline: 4px; list-style: none; }
+.hm-china-route-note summary::-webkit-details-marker { display: none; }
+.hm-china-route-note summary svg, .hm-china-route-note summary span:first-of-type { flex: none; }
+.hm-china-route-note[open] summary svg { transform: rotate(180deg); }
+@container link (width < 800px) {
   .hm-route-layout .hm-seg-option { padding-inline: 7px; }
 }
-@container link (width < 680px) {
-  .hm-route-layout { grid-template-columns: minmax(0, 1fr) auto; }
-  .hm-route-tools { grid-column: 1 / -1; }
+@container link (width < 685px) {
+  .hm-route-tools { flex-grow: 1; }
+  .hm-route-time { margin-left: auto; }
+  .hm-route-layout:has(.hm-route-commands:not(:empty)) .hm-route-tools { flex-basis: 100%; }
 }
 @container link (width < 460px) {
-  .hm-route-layout { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .hm-route-layout > .hm-scroll-x { grid-column: 1 / -1; grid-row: 2; }
-  .hm-route-tools, .hm-route-time { display: contents; }
-  .hm-route-round { grid-column: 1 / 3; grid-row: 1; justify-self: start; }
-  .hm-route-family { grid-column: 3; grid-row: 1; justify-self: end; }
-  .hm-route-tools > [role="radiogroup"] { grid-column: 1; grid-row: 3; justify-self: start; }
-  .hm-route-time > .hm-route-action { grid-column: 2; grid-row: 3; }
-  .hm-route-commands { grid-column: 3; grid-row: 3; justify-self: end; }
-  .hm-route-layout:not(:has(.hm-route-round)) > .hm-scroll-x { grid-row: 1; }
-  .hm-route-layout:not(:has(.hm-route-round)) .hm-route-family { grid-column: 1; grid-row: 3; justify-self: start; }
+  .hm-route-time { margin-left: 0; }
+  .hm-route-tools { justify-content: flex-end; }
+  .hm-route-layout:has(.hm-route-commands:not(:empty)) .hm-route-tools { display: contents; }
+  .hm-route-family { margin-left: auto; }
+  .hm-route-tools > [role="radiogroup"] { margin-right: auto; }
+  .hm-route-layout { gap: 6px; }
+  .hm-route-round { gap: 4px; padding: 0 6px; }
+}
+@container link (width < 320px) {
+  .hm-route-round time span { display: none; }
+  .hm-route-layout .hm-seg-option { padding-inline: 5px; }
 }
 
 .hm-route-action {

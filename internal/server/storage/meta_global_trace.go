@@ -2,8 +2,10 @@ package storage
 
 import (
 	"cmp"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"hostmoon/pkg/model"
@@ -151,8 +153,14 @@ func (s *MetaStore) GlobalTraceGen() uint64 {
 	return s.globalTraceGen.Load()
 }
 
+// GlobalTraceHistoryRevision 不随普通采集变化，管理端可继续复用已读取的旧页。
+func (s *MetaStore) GlobalTraceHistoryRevision() string {
+	return s.globalHistoryRevision.Load().(string)
+}
+
 // InsertGlobalTrace 一轮一次写入，避免把不同采集时间的去回程拼在一起。
 func (s *MetaStore) InsertGlobalTrace(link model.GlobalTraceLink, round model.GlobalTraceRound) error {
+	round.HistoryID = 0 // 读取时以数据库主键为准，采集快照不保存主键。
 	if round.CollectedAt.IsZero() {
 		round.CollectedAt = s.nowUTC()
 	}
@@ -200,29 +208,59 @@ func (s *MetaStore) GlobalTraceFamilies(sourceID string, peerIDs []string) (map[
 }
 
 func (s *MetaStore) ListGlobalTraces(sourceID, peerID, family string, limit int) ([]model.GlobalTraceRound, error) {
+	items, _, err := s.listGlobalTraces(sourceID, peerID, family, limit, "", false)
+	return items, err
+}
+
+func (s *MetaStore) ListGlobalTracePage(sourceID, peerID, family string, limit int, cursor string) ([]model.GlobalTraceRound, string, error) {
+	return s.listGlobalTraces(sourceID, peerID, family, limit, cursor, true)
+}
+
+func (s *MetaStore) listGlobalTraces(sourceID, peerID, family string, limit int, cursor string, paged bool) ([]model.GlobalTraceRound, string, error) {
+	sourceID, peerID = strings.TrimSpace(sourceID), strings.TrimSpace(peerID)
 	link := model.NewGlobalTraceLink(sourceID, peerID, family)
 	if !link.Valid() {
-		return nil, errors.New("无效的双向路由链路")
+		return nil, "", errors.New("无效的双向路由链路")
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 30
+	limit = traceHistoryLimit(limit)
+	key := traceHistoryKey{"global", sourceID, peerID, link.Family}
+	q := `SELECT id,collected_ms,round_json FROM global_trace_history WHERE a=? AND b=? AND family=?`
+	args := []any{link.A, link.B, link.Family}
+	if cursor != "" {
+		at, id, err := key.before(cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		q += ` AND (collected_ms,id)<(?,?)`
+		args = append(args, at.UnixMilli(), id)
 	}
-	rows, err := s.ro().Query(`SELECT round_json FROM global_trace_history WHERE a=? AND b=? AND family=?
-		ORDER BY collected_ms DESC,id DESC LIMIT ?`, link.A, link.B, link.Family, limit)
+	fetch := limit
+	if paged {
+		fetch++
+	}
+	q += ` ORDER BY collected_ms DESC,id DESC LIMIT ?`
+	rows, err := s.ro().Query(q, append(args, fetch)...)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
 	items := make([]model.GlobalTraceRound, 0, limit)
+	var next string
+	var id, collectedMS int64
 	for rows.Next() {
+		if len(items) == limit {
+			next = key.cursor(time.UnixMilli(collectedMS), id)
+			break
+		}
 		var data []byte
-		if err := rows.Scan(&data); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &collectedMS, &data); err != nil {
+			return nil, "", err
 		}
 		var item model.GlobalTraceRound
 		if err := json.Unmarshal(data, &item); err != nil {
-			return nil, err
+			return nil, "", err
 		}
+		item.HistoryID = id
 		// 早期记录统一使用 TCP，不能套用这条链路现在的配置。
 		item.Forward.Protocol = cmp.Or(item.Forward.Protocol, "tcp")
 		item.Reverse.Protocol = cmp.Or(item.Reverse.Protocol, "tcp")
@@ -231,7 +269,7 @@ func (s *MetaStore) ListGlobalTraces(sourceID, peerID, family string, limit int)
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	return items, next, rows.Err()
 }
 
 func (s *MetaStore) PurgeGlobalTracesBefore(cutoff time.Time) error {
@@ -241,6 +279,7 @@ func (s *MetaStore) PurgeGlobalTracesBefore(cutoff time.Time) error {
 	}
 	if n, err := res.RowsAffected(); err != nil || n > 0 {
 		s.globalTraceGen.Add(1)
+		s.globalHistoryRevision.Store(rand.Text())
 	}
 	return nil
 }

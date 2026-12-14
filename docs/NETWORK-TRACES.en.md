@@ -16,6 +16,16 @@ Change either endpoint in the detail header. If the destination can serve as a s
 
 The **China ISP observation points** switch (中国四网观测点) in the upper right of the admin map starts off. Turn it on to see the current source’s paths to the four China networks. Managed hosts in the same cities stay visible when you turn it off. The switch affects only the current view. Probes and history collection continue unchanged.
 
+## Review route changes on the calendar
+
+In **China networks** (中国四网), select a map arc, a route label in the matrix or **路由追踪** in the chart panel. Global **双向路由** and one-way China traces share the link panel beside the map. On narrow screens it appears below the map. Search the destination menu by city or carrier. Choose **延迟与丢包** to return to the charts or **直方图** to see the admin histogram.
+
+1. Select the calendar icon beside the capture time. Dates use the browser’s local time. Blue dots mark records, gold diamonds mark observed path changes and red dots mark collection issues. Dates without records are disabled.
+2. Select a day to see capture times, protocols, latency and changes. Selecting a round updates the path and RTT plot below. Use **只看变动** to see changes across the month. Use the month arrows to browse earlier retained history.
+3. Select **回到最新** to follow the latest round. Closing the calendar preserves the selection. Expand a hop to inspect measurements. Authorized operators can correct its IP location inline or restore automatic geolocation.
+
+The admin China view uses the collector’s route changes and checks for different transit carriers under the same label. Global history compares visible AS paths separately for each protocol and direction. Latency fluctuations, failed captures and reordered responses within a hop do not count as rerouting. Visitor calendars use only published AS information in the last 20 rounds and may differ from the admin view.
+
 ## Select links around one node
 
 1. Open **Settings → Network and routing → Global Network** (系统设置 → 网络与路由 → 全球网络). Select a central node under 双向路由. From an individual link, use **全球网络 → 链路详情 → 双向路由 → 配置链路** to put that peer first.
@@ -70,7 +80,7 @@ AS numbers use amber for **Premium** hops such as AS9929 and AS10099, and blue f
 
 In **Settings → Public portal** (系统设置 → 游客面板自定义), enable network monitoring and review the two source lists. Set 中国四网逐跳路由 and 全球网络逐跳路由 independently. Global traces also require published mesh links, a peer allowed by the existing policy and an explicitly selected trace link. Publish and check the visitor preview.
 
-Visitors can switch between the backbone and single-source views, search public aliases and choose a destination. They can swap endpoints only when the peer is also a published source. The China ISP switch appears only for sources with published China targets. The MTR badge requires a published direct link with retained history. Turning off global hop details hides the badge and history controls. Visitors can switch families in the history window if both are published and have records.
+Visitors can switch between the backbone and single-source views, search public aliases and choose a destination. They can swap endpoints only when the peer is also a published source. The China ISP switch appears only for sources with published China targets. The MTR badge requires a published direct link with retained history. Turning off global hop details hides the badge and history controls. Visitors can switch families in the link panel if both are published and have records.
 
 Visitors can read the most recent 20 rounds. Global results use the selected public source as the origin. China traces match the current TCP target, address family, address and port. ICMP cells reuse the corresponding TCP trace only at the same address. Historical records without a port must match the target ID and address and have been collected since the target's last update. Early versions sometimes recorded a TCP trace under the ID of an earlier ICMP target. The server accepts that ID only if both targets are still enabled, match on source, address, city, carrier and family, and have not changed since collection. Disabling hop details preserves existing sanitized carrier summaries, map waypoints and latency charts.
 

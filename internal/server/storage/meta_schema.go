@@ -98,8 +98,10 @@ type MetaStore struct {
 	onSSHRevokeQueued func([]model.DirectSSHRevokeOutbox)
 	taskPolicy        taskPolicySQL
 	// hm:if network
-	traceGen       atomic.Uint64 // 路由记录或 IP Geo 人工标定变更代次，供上层途经点缓存自动失效
-	globalTraceGen atomic.Uint64 // 全球双向历史独立变更代次，不影响四网途经点缓存
+	traceGen              atomic.Uint64 // 路由记录或 IP Geo 人工标定变更代次，供上层途经点缓存自动失效
+	globalTraceGen        atomic.Uint64 // 全球双向历史独立变更代次，不影响四网途经点缓存
+	traceHistoryRevision  atomic.Value  // string，仅用于四网历史旧页失效，不随采集递增
+	globalHistoryRevision atomic.Value  // string，全球历史独立失效
 	// hm:end
 
 	// 热路径只读元数据内存缓存（写路径同步失效，返回拷贝防调用方篡改）
@@ -238,6 +240,10 @@ func OpenMetaStore(dataDir string) (*MetaStore, error) {
 		tokStopCh:         make(chan struct{}),
 		tokDoneCh:         make(chan struct{}),
 	}
+	// hm:if network
+	s.traceHistoryRevision.Store(rand.Text())
+	s.globalHistoryRevision.Store(rand.Text())
+	// hm:end
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate meta db: %w", err)

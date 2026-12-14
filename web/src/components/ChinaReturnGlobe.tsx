@@ -80,7 +80,7 @@ export interface ChinaReturnRouteItem {
   active?: boolean;
   /** 点击目标/途经节点时切换下方延迟趋势图（与四网矩阵点击保持一致） */
   onToggleSelect?: () => void;
-  /** 点击路径弧线时打开对应 MTR 路由追踪抽屉 */
+  /** 点击路径弧线时打开对应 MTR 路由追踪面板 */
   onOpenTrace?: () => void;
 }
 
@@ -1114,7 +1114,7 @@ export const ChinaReturnGlobe: React.FC<ChinaReturnGlobeProps> = React.memo(({
     [displayedRoutes]
   );
 
-  // 点击路径弧线：管理端优先打开 MTR 路由追踪抽屉；游客端无抽屉时直接切选该路径展开延迟图
+  // 点击路径弧线：管理端优先打开 MTR 路由追踪面板；无追踪权限时直接切选该路径展开延迟图
   const handleSelectArc = useCallback((obj: { data?: unknown }) => {
     dismissSourceMenu();
     const r = obj.data as ChinaReturnRouteItem | undefined;

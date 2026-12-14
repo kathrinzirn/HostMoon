@@ -1,0 +1,75 @@
+/* 展开的跳点保留 TTL 和平均 RTT 两侧对齐，编辑器独占一行。 */
+.hm-route-hops li {
+  row-gap: 3px;
+  font-size: 11.5px;
+}
+.hm-route-ip, .hm-route-hop-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  border-radius: 5px;
+}
+.hm-route-ip {
+  max-width: 100%;
+  vertical-align: top;
+}
+.hm-route-ip span { min-width: 0; overflow-wrap: anywhere; }
+.hm-route-ip svg { flex-shrink: 0; }
+.hm-route-hop-tools {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--hm-muted);
+  font-size: 11px;
+}
+.hm-route-hop-tools button {
+  padding: 3px 5px;
+  margin-left: -5px;
+  color: var(--route-ink);
+  white-space: nowrap;
+}
+.hm-route-ip:hover { color: var(--route-ink); }
+.hm-route-hop-tools button:is(:hover, [aria-expanded="true"]) { background: var(--route-highlight); }
+.hm-route-hop-tools button:disabled { cursor: default; }
+.hm-route-ip:focus-visible, .hm-route-hop-tools button:focus-visible, .hm-route-geo button:focus-visible {
+  outline: 2px solid var(--hm-focus);
+  outline-offset: 1px;
+}
+.hm-route-geo {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 3px;
+  padding: 10px;
+  border-radius: 10px;
+  color: var(--hm-text-secondary);
+  background: var(--route-highlight);
+  overflow-wrap: anywhere;
+}
+.hm-route-geo-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(92px, 1fr) minmax(0, 2fr);
+}
+.hm-route-geo label { min-width: 0; }
+.hm-route-geo input {
+  display: block;
+  margin-top: 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  height: 32px;
+  font-size: 12px;
+}
+@container (width < 340px) {
+  .hm-route-path .hm-route-hops { margin-inline: 24px 5px; }
+  .hm-route-geo-fields { grid-template-columns: minmax(0, 1fr); }
+  .hm-route-geo .hm-pill-btn { padding-inline: 8px; }
+}
+@media (pointer: coarse) {
+  .hm-route-hops li { font-size: 12px; }
+  .hm-route-ip, .hm-route-hop-tools button, .hm-route-geo button { min-height: 32px; }
+  .hm-route-geo input { height: 38px; font-size: 16px; }
+}

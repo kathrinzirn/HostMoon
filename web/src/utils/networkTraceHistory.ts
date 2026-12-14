@@ -1,5 +1,77 @@
-import type { TraceHopItem } from '../components/TraceRouteDrawer';
+import type { ChinaReturnWaypoint } from '../components/ChinaReturnGlobe';
 import type { GlobalTraceFamily, GlobalTraceNode, GlobalTraceProtocol } from './networkGlobalTrace';
+
+export interface TraceHopItem {
+  ttl: number;
+  ip?: string;
+  hostname?: string;
+  asn?: string;
+  org?: string;
+  isp?: string;
+  location?: string;
+  geo_overridden?: boolean;
+  geo_override_iata?: string;
+  orig_location?: string;
+  rtt_ms: number;
+  min_rtt_ms: number;
+  max_rtt_ms: number;
+  loss_pct: number;
+  timeout: boolean;
+  tag?: string;
+}
+
+export interface NetTraceRecordItem {
+  id: number;
+  source_host_id: string;
+  source_host_name?: string;
+  target_id?: string;
+  target_name: string;
+  target_addr: string;
+  target_port?: number;
+  resolved_ip?: string;
+  iata: string;
+  isp: string;
+  family: string;
+  protocol: string;
+  route_label: string;
+  route_path?: string;
+  route_detail: string;
+  route_tier: 'premium' | 'direct' | 'transit' | 'normal' | string;
+  asn_path: string[];
+  route_signature: string;
+  changed_from?: string;
+  hop_count: number;
+  final_rtt_ms: number;
+  success: boolean;
+  error?: string;
+  hops?: TraceHopItem[];
+  waypoints?: ChinaReturnWaypoint[];
+  collected_at: string;
+}
+
+export interface ChinaTraceTarget {
+  sourceHostId: string;
+  sourceHostName: string;
+  iata: string;
+  cityLabel: string;
+  isp: string;
+  family: 'ipv4' | 'ipv6';
+  lineKey: string;
+  protocol: string;
+}
+
+// 切换历史地址族时使用当前观测源和实际目标的目录，不依赖延迟样本。固定线路也必须匹配原源。
+export function chinaTraceFamilies(choices: ReadonlyMap<string, ChinaTraceTarget>, current: ChinaTraceTarget) {
+  const keys = new Map<GlobalTraceFamily, string>();
+  for (const row of choices.values()) {
+    if (row.sourceHostId === current.sourceHostId && row.iata === current.iata &&
+        row.isp === current.isp && row.protocol === current.protocol) {
+      keys.set(row.family, row.lineKey);
+    }
+  }
+  keys.set(current.family, current.lineKey);
+  return keys;
+}
 
 export interface TraceLink {
   sourceHostId: string;
@@ -9,6 +81,8 @@ export interface TraceLink {
 
 export interface TraceCursor extends TraceLink {
   selectedAt: string;
+  roundKey?: string;
+  month?: string;
   direction: 'forward' | 'reverse';
 }
 
@@ -17,7 +91,8 @@ export function recallTraceCursor(link: TraceLink, cursor?: TraceCursor | null) 
   if (!cursor || cursor.family !== link.family) return;
   if (cursor.sourceHostId === link.sourceHostId && cursor.targetHostId === link.targetHostId) return cursor;
   if (cursor.sourceHostId === link.targetHostId && cursor.targetHostId === link.sourceHostId) {
-    return { selectedAt: cursor.selectedAt, direction: 'forward' as const };
+    return { selectedAt: cursor.selectedAt, ...(cursor.roundKey && { roundKey: cursor.roundKey }),
+      ...(cursor.month && { month: cursor.month }), direction: 'forward' as const };
   }
 }
 
@@ -40,7 +115,10 @@ export function traceLinkForTarget(sourceHostId: string, line?: ObservedLine | n
 export type TraceDirectionStatus = 'reached' | 'partial' | 'timeout' | 'failed' | 'unavailable' | 'observed';
 
 // 路由历史只依赖两种视图共有的测量字段。最小/最大 RTT 不会出现在游客的跳点中。
-export type TraceHistoryHop = Omit<TraceHopItem, 'min_rtt_ms' | 'max_rtt_ms'>;
+export type TraceHistoryHop = Omit<TraceHopItem, 'min_rtt_ms' | 'max_rtt_ms'> & {
+  min_rtt_ms?: number;
+  max_rtt_ms?: number;
+};
 
 export interface TraceDirection {
   protocol?: GlobalTraceProtocol;
@@ -56,6 +134,8 @@ export interface TraceDirection {
 }
 
 export interface TraceRound {
+  history_id?: number;
+  china?: NetTraceRecordItem;
   collected_at: string;
   forward: TraceDirection;
   reverse?: TraceDirection;
@@ -66,9 +146,12 @@ export interface RouteHistory {
   source_port?: number;
   target_port?: number;
   items: TraceRound[];
+  next_cursor?: string;
+  history_revision?: string;
   source?: GlobalTraceNode;
   target?: GlobalTraceNode;
   can_configure?: boolean;
+  can_edit_geo?: boolean;
   can_run?: boolean;
   selected?: boolean;
   scheduled?: boolean;

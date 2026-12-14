@@ -2,9 +2,11 @@ import { useId, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, CircleDashed, GitFork, Route } from 'lucide-react';
 import { fmtMs } from '../../api';
 import { traceHopNetwork, type TracePathStop } from '../../utils/networkTracePath';
-import type { HopTier } from '../../utils/networkColors';
+import { hopTagClass, type HopTier } from '../../utils/networkColors';
 import { observedASPath, traceEndpointLabel, traceProtocolLabel, traceStatusText, type TraceDirection } from '../../utils/networkTraceHistory';
+import { TraceHopActions, TraceHopAddress } from './TraceHopActions';
 import './trace-path.css';
+import './trace-hop-actions.css';
 
 interface LaneProps {
   data: TraceDirection;
@@ -15,6 +17,7 @@ interface LaneProps {
   visitor: boolean;
   reverse?: boolean;
   maxRtt: number;
+  onOverridesChanged?: () => void;
 }
 
 function ttlText(stop: TracePathStop) {
@@ -81,21 +84,26 @@ function HopASN({ asn, tier }: { asn: string; tier?: HopTier }) {
   );
 }
 
-function HopDetails({ hops, visitor }: { hops: TracePathStop['hops']; visitor: boolean }) {
+function HopDetails({ hops, visitor, onOverridesChanged }: Pick<TracePathStop, 'hops'> & Pick<LaneProps, 'visitor' | 'onOverridesChanged'>) {
   return (
     <ol className="hm-route-hops">
       {hops.map((h, i) => {
         const { asn, tier } = traceHopNetwork(h, visitor);
         return (
-          <li key={i}>
+          <li key={`${h.ttl}-${h.ip}-${i}`}>
             <span className="font-mono text-[var(--hm-muted)]" title="TTL">{h.ttl}</span>
             <span className="min-w-0 [overflow-wrap:anywhere]">
-              <span className="font-mono">{h.timeout ? <span aria-label="无回包">···</span> : h.ip || '地址已隐藏'}</span>
+              {h.timeout ? <span aria-label="无回包">···</span>
+                : !visitor && h.ip ? <TraceHopAddress ip={h.ip} />
+                : <span className="font-mono">{h.ip || '地址已隐藏'}</span>}
               {!h.timeout && (
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[var(--hm-muted)]">
                   {asn && <HopASN asn={asn} tier={tier} />}
-                  {!visitor && [h.location, h.isp || h.org].filter(Boolean).join(' · ')}
-                  {!visitor && h.hostname && <span className="w-full">{h.hostname}</span>}
+                  {!visitor && h.tag && h.tag !== asn && (
+                    <span className={`rounded border px-1 font-mono text-[10.5px] ${hopTagClass(h.tag)}`}>{h.tag}</span>
+                  )}
+                  {!visitor && [...new Set([h.location, h.isp, h.org].filter(Boolean))].join(' · ')}
+                  {!visitor && h.hostname && h.hostname !== h.ip && <span className="w-full">{h.hostname}</span>}
                 </span>
               )}
             </span>
@@ -105,6 +113,7 @@ function HopDetails({ hops, visitor }: { hops: TracePathStop['hops']; visitor: b
                 {Number.isFinite(h.loss_pct) ? `${Math.round(h.loss_pct)}%` : '—'}
               </span>
             </span>
+            {!visitor && !h.timeout && <TraceHopActions hop={h} onOverridesChanged={onOverridesChanged} />}
           </li>
         );
       })}
@@ -112,7 +121,7 @@ function HopDetails({ hops, visitor }: { hops: TracePathStop['hops']; visitor: b
   );
 }
 
-export function TracePathLane({ data, stops, label, from, to, visitor, reverse, maxRtt }: LaneProps) {
+export function TracePathLane({ data, stops, label, from, to, visitor, reverse, maxRtt, onOverridesChanged }: LaneProps) {
   const [active, setActive] = useState<number>();
   const responded = data.status === 'reached' || data.status === 'observed';
   const egress = data.used_public_egress;
@@ -171,7 +180,7 @@ export function TracePathLane({ data, stops, label, from, to, visitor, reverse, 
                   </span>
                   <ChevronDown className="hm-route-more" size={12} />
                 </summary>
-                <HopDetails hops={stop.hops} visitor={visitor} />
+                <HopDetails hops={stop.hops} visitor={visitor} onOverridesChanged={onOverridesChanged} />
               </details>
             ))}
           </div>

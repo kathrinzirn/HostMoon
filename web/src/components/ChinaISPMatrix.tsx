@@ -70,7 +70,7 @@ export interface ChinaISPMatrixCell {
   /** 可选：后端 24h 去污染稳健基线 + 实时健康诊断态 */
   health?: LinkHealthInfo;
   onToggleSelect: () => void;
-  /** 若提供，则路由徽章可点击触发详情抽屉（管理端）；不提供则为纯只读徽章（游客端） */
+  /** 若提供，则路由徽章可点击触发内嵌路由面板；不提供则为纯只读徽章 */
   onOpenTrace?: () => void;
 }
 
@@ -803,7 +803,7 @@ export const ChinaISPMatrix: React.FC<ChinaISPMatrixProps> = React.memo(({
         <div
           className={`${
             floating || mode === 'mobile' ? 'pt-1' : 'pt-1.5'
-          } hm-route-path border-t border-[var(--hm-border)]/80 flex items-center justify-between gap-1.5 min-w-0`}
+          } hm-matrix-route-path border-t border-[var(--hm-border)]/80 flex items-center justify-between gap-1.5 min-w-0`}
         >
           <div className="inline-flex items-center gap-1.5 min-w-0 shrink-0 max-w-[56%]">
             {cell.onOpenTrace ? (
@@ -811,6 +811,7 @@ export const ChinaISPMatrix: React.FC<ChinaISPMatrixProps> = React.memo(({
                 type="button"
                 onClick={(ev) => {
                   ev.stopPropagation();
+                  setAnchorCity(cell.iata);
                   cell.onOpenTrace?.();
                 }}
                 aria-label={`查看${cityLabel}${cell.isp}逐跳路由`}

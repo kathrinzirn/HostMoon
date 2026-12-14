@@ -5,12 +5,15 @@ import { chinaCity, chinaCityFromName } from '../utils/chinaCities';
 import { GlobePlaybackButton } from '../components/GlobePlaybackButton';
 import { GlobalMapToolbar, GlobeToolbar } from '../components/GlobeToolbar';
 import { ObservationBar } from '../components/network/ObservationBar';
+import { ChinaLinkPanel } from '../components/network/ChinaLinkPanel';
 import { LinkDetailTabs, type LinkDetailView } from '../components/network/LinkDetailTabs';
 import {
   inspectGeoLine, lineKey, observationTargets, observedFamilyLine, pickObservationLine,
   recordedFamilies, reverseObservation, targetNodeKey, type GeoInspectState, type TraceFamilyIndex,
 } from '../utils/networkObservation';
-import { traceLinkForTarget, type TraceCursor, type TraceLink } from '../utils/networkTraceHistory';
+import {
+  chinaTraceFamilies, traceLinkForTarget, type TraceCursor, type TraceLink, type ChinaTraceTarget, type NetTraceRecordItem,
+} from '../utils/networkTraceHistory';
 import { GlobalGlobeStage } from '../components/GlobalGlobeStage';
 import { GroupedSourceDock, NetworkSourcePill } from '../components/GroupedSourceDock';
 import { MeshSyncForm } from '../components/MeshSyncForm';
@@ -79,15 +82,9 @@ import type {
   PinnedHistogramCard,
   PinnedHistogramLineRef,
 } from '../components/network/PinnedHistogramSection';
-import type {
-  TraceRouteDrawerTarget,
-  NetTraceRecordItem,
-} from '../components/TraceRouteDrawer';
 import { ChinaISPMatrix, ChinaISPMatrixCell, type ChinaISPMatrixHoverPos } from '../components/ChinaISPMatrix';
 import {
   ChinaISPStage,
-  ChinaISPTrendExpandButton,
-  ChinaISPTrendExportButton,
   type ChinaISPStageGlobeLayout,
   type ChinaISPStageTrendPanelContext,
   type ChinaISPStageTrendPanelProp,
@@ -199,11 +196,8 @@ const PinnedHistogramSection = lazy(() =>
     default: m.PinnedHistogramSection,
   }))
 );
-const GlobalRoutePanel = lazy(() =>
-  import('../components/network/RouteHistoryDrawer').then((m) => ({ default: m.GlobalRoutePanel }))
-);
-const TraceRouteDrawer = lazy(() =>
-  import('../components/TraceRouteDrawer').then((m) => ({ default: m.TraceRouteDrawer }))
+const RouteHistoryPanel = lazy(() =>
+  import('../components/network/RouteHistoryPanel').then((m) => ({ default: m.RouteHistoryPanel }))
 );
 const RelaySettingsView = lazy(() =>
   import('../components/RelaySettingsView').then((m) => ({ default: m.RelaySettingsView }))
@@ -514,7 +508,6 @@ interface ConnectedChinaGlobeAndMatrixProps {
   effectiveChinaFamily: 'ipv4' | 'ipv6';
   effectiveChinaProto: 'tcp' | 'icmp';
   srcHostId: string;
-  sourceDisplayName: string;
   selectedLines: CompareLineMeta[];
   pinnedLines: any[];
   overviewHealthGroups: any;
@@ -527,7 +520,7 @@ interface ConnectedChinaGlobeAndMatrixProps {
   isSoftNetRefreshing: boolean;
   windowShortLabel: string;
   onToggleCompareTarget: (lineMeta: any) => void;
-  onOpenTraceDrawer: (target: TraceRouteDrawerTarget) => void;
+  onOpenTrace: (key: string) => void;
   onFocusHealthGroup: (group: HealthGroupItem, primaryIsp?: string) => void;
   onCompareHealthGroup: (members: string[], group: HealthGroupItem) => void;
   /** 桌面沉浸全幅舞台顶部悬浮控制浮岛 */
@@ -551,7 +544,6 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
   effectiveChinaFamily,
   effectiveChinaProto,
   srcHostId,
-  sourceDisplayName,
   selectedLines,
   pinnedLines,
   overviewHealthGroups,
@@ -561,7 +553,7 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
   isSoftNetRefreshing,
   windowShortLabel,
   onToggleCompareTarget,
-  onOpenTraceDrawer,
+  onOpenTrace,
   onFocusHealthGroup,
   onCompareHealthGroup,
   desktopTopOverlay,
@@ -594,16 +586,7 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
       const p50Val = r?.p50_ms && r.p50_ms > 0 ? r.p50_ms : r?.mean_ms || 0;
       const p95Val = r?.p95_ms || 0;
       const maxVal = r?.max_ms || 0;
-      const openTrace = () =>
-        onOpenTraceDrawer({
-          sourceHostId: srcHostId,
-          sourceHostName: sourceDisplayName,
-          iata,
-          cityLabel,
-          isp,
-          family: fam,
-          latest: traceRec,
-        });
+      const openTrace = () => onOpenTrace(pinnedLineKey(srcHostId, entry.lineMeta));
 
       cells.push({
         family: fam,
@@ -650,9 +633,8 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
     traceMap,
     selectedLines,
     srcHostId,
-    sourceDisplayName,
     onToggleCompareTarget,
-    onOpenTraceDrawer,
+    onOpenTrace,
   ]);
 
   const { chinaMemberMetaMap, chinaHealthGroups } = useMemo(() => {
@@ -1191,8 +1173,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     return () => obs.disconnect();
   }, []);
 
-  // 中国四网 NextTrace 路由追踪最新记录与详情弹窗状态
-  const [traceDrawerTarget, setTraceDrawerTarget] = useState<TraceRouteDrawerTarget | null>(null);
+  // 只记明确选中的线路。切换时间、矩阵或固定线路时重新核对目录，不复用上一条路由的跳点。
+  const [chinaTraceKey, setChinaTraceKey] = useState('');
+  const [geoChinaKey, setGeoChinaKey] = useState('');
+  const [chinaTraceCursor, setChinaTraceCursor] = useState<TraceCursor | null>(null);
+  const [chinaDetailChart, setChinaDetailChart] = useState<'trend' | 'histogram'>('trend');
+  useEffect(() => { setChinaTraceKey(''); }, [srcHostId, subTab, effectiveChinaProto]);
 
   const metricLabel: 'P50' | 'P95' | 'MAX' = metricStat === 'p50' ? 'P50' : metricStat === 'max' ? 'MAX' : 'P95';
   const pickMetric = (item: any): number => {
@@ -1527,6 +1513,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
   const toggleCompareTarget = useCallback((t: any) => {
     const k = lineKey(t);
+    setChinaTraceKey('');
+    setChinaDetailChart('trend');
     setChinaTrendDismissed(false);
     setSelectedLines((prev) => {
       if (prev.some((x) => x.key === k)) {
@@ -1733,7 +1721,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     [currentSourceName]
   );
 
-  // 解析四网目标的 (iata, cityLabel, isp) 标识，便于跨源固定后仍可定位与打开原源节点路由抽屉
+  // 原始观测源是固定线路身份的一部分。
   const chinaMetaByTarget = useMemo(
     () => new Map(allChinaEntries.map(entry => [entry.target.id, entry.meta])),
     [allChinaEntries]
@@ -1742,6 +1730,46 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     (line: { target_id?: string }) => chinaMetaByTarget.get(line.target_id) ?? { iata: '', cityLabel: '', isp: '' },
     [chinaMetaByTarget]
   );
+
+  const chinaTraceChoices = useMemo(() => {
+    const choices = new Map<string, ChinaTraceTarget>();
+    for (const p of pinnedLines) {
+      if (!p.iata || !p.isp || p.source_host_id === srcHostId) continue;
+      choices.set(p.pinKey, { lineKey: p.pinKey, sourceHostId: p.source_host_id, sourceHostName: p.source_host_name, protocol: p.protocol,
+        iata: p.iata, cityLabel: p.city_label || p.iata, isp: p.isp, family: p.family === 'ipv6' ? 'ipv6' : 'ipv4' });
+    }
+    for (const { meta, lineMeta } of allChinaEntries) {
+      const key = pinnedLineKey(srcHostId, lineMeta);
+      choices.set(key, { lineKey: key, sourceHostId: srcHostId, sourceHostName: currentSourceName, protocol: lineMeta.protocol, ...meta,
+        family: lineMeta.family === 'ipv6' ? 'ipv6' : 'ipv4' });
+    }
+    return choices;
+  }, [allChinaEntries, pinnedLines, srcHostId, currentSourceName]);
+  const chinaTrace = subTab === 'china' ? chinaTraceChoices.get(chinaTraceKey) : undefined;
+  const openChinaTrace = useCallback((key: string) => {
+    const line = chinaTraceChoices.get(key);
+    if (!line) return;
+    setChinaSourceTour(false);
+    setChinaTrendDismissed(false);
+    setChinaTraceKey(key);
+    chinaIspStore.setHoveredCell(null);
+    if (line.sourceHostId === srcHostId) {
+      setChinaFamily(line.family);
+      if (isChinaReturnIspName(line.isp)) chinaIspStore.pickIsp(line.isp);
+    }
+  }, [chinaTraceChoices, srcHostId, chinaIspStore]);
+  const updateChinaTrace = useCallback((rec?: NetTraceRecordItem) => {
+    if (!rec) return void loadTraces();
+    const fam = (rec.family || 'ipv4').toLowerCase();
+    const iata = rec.iata.toUpperCase();
+    if (rec.source_host_id === prevSrcRef.current) {
+      setTraces(prev => ({ sourceId: rec.source_host_id, items: {
+        ...(prev.sourceId === rec.source_host_id ? prev.items : {}), [fam + '|' + iata + '|' + rec.isp]: rec,
+      } }));
+    }
+    setPinnedLines(prev => prev.map(p => p.source_host_id === rec.source_host_id && p.family === fam &&
+      p.iata === iata && p.isp === rec.isp ? { ...p, trace: rec } : p));
+  }, [loadTraces, setTraces]);
 
   // 按探测目标（target_id / 名称）匹配当前观测源最新的四网路由追踪记录，为图表提供线路标注、完整路径提示和逐跳追踪入口
   const resolveTraceMetaForLine = useCallback(
@@ -1762,19 +1790,10 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
         routeLabel: traceRec.route_label,
         routeTier: traceRec.route_tier,
         routeDetail: traceRec.route_detail,
-        onOpenRouteTrace: () =>
-          setTraceDrawerTarget({
-            sourceHostId: srcHostId,
-            sourceHostName: currentSourceName,
-            iata,
-            cityLabel,
-            isp,
-            family: fam === 'ipv6' ? 'ipv6' : 'ipv4',
-            latest: traceRec,
-          }),
+        onOpenRouteTrace: () => setGeoDetailView('trace'),
       };
     },
-    [inferChinaMeta, traceMap, srcHostId, currentSourceName]
+    [inferChinaMeta, traceMap]
   );
 
   const togglePinChinaLine = useCallback(
@@ -1846,19 +1865,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           (typeof liveRank?.health?.baseline_mad_ms === 'number' && liveRank.health.baseline_mad_ms >= 0
             ? liveRank.health.baseline_mad_ms
             : undefined),
-        onOpenRouteTrace:
-          p.iata && p.isp && liveTrace
-            ? () =>
-                setTraceDrawerTarget({
-                  sourceHostId: p.source_host_id,
-                  sourceHostName: p.source_host_name,
-                  iata: p.iata!,
-                  cityLabel: p.city_label || p.iata!,
-                  isp: p.isp!,
-                  family: fam === 'ipv6' ? 'ipv6' : 'ipv4',
-                  latest: liveTrace,
-                })
-            : undefined,
+        onOpenRouteTrace: chinaTraceChoices.has(p.pinKey) ? () => openChinaTrace(p.pinKey) : undefined,
         pinned: true,
         onTogglePin: () => togglePinChinaLine(p),
         onRemove: () => {
@@ -1921,7 +1928,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           (typeof liveRank?.health?.baseline_mad_ms === 'number' && liveRank.health.baseline_mad_ms >= 0
             ? liveRank.health.baseline_mad_ms
             : undefined),
-        onOpenRouteTrace: tm?.onOpenRouteTrace,
+        onOpenRouteTrace: chinaTraceChoices.has(dk) ? () => openChinaTrace(dk) : undefined,
         pinned: false,
         onTogglePin: () => togglePinChinaLine(pinCandidate),
         onRemove: () => setSelectedLines((prev) => prev.filter((x) => x.key !== line.key)),
@@ -1948,6 +1955,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     hostNameMap,
     hostIATAMap,
     resolveTraceMetaForLine,
+    openChinaTrace, chinaTraceChoices,
     inferChinaMeta,
     togglePinChinaLine,
   ]);
@@ -2556,6 +2564,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
         }
         return next.slice(0, 12);
       });
+      setChinaTraceKey('');
+      setChinaDetailChart('trend');
       setChinaTrendDismissed(false);
       if (typeof window !== 'undefined' && window.innerWidth < 1180) {
         window.setTimeout(() => {
@@ -2568,6 +2578,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
   const handleSwitchChinaFamily = useCallback((next: 'ipv4' | 'ipv6') => {
     chinaIspStore.setHoveredCell(null);
+    setChinaTraceKey('');
     setChinaFamily(next);
   }, [chinaIspStore]);
 
@@ -2675,7 +2686,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       hidden: chinaChartMode === 'overlay' && hiddenChinaLines.has(line.key) })),
   ].filter(line => loadedSrcHostId !== srcHostId || line.sourceHostId !== srcHostId || chinaRouteRecords.has(line.key)),
   [selectedLineItems, pinnedChinaHistograms, chinaChartMode, hiddenChinaLines, loadedSrcHostId, srcHostId, chinaRouteRecords]);
-  const chinaAnalysisRoutes = useChinaRouteSelection(chinaChartRoutes, chinaCatalog);
+  const analysisLines = useMemo(() => chinaTrace ? [
+    ...chinaChartRoutes.map(line => ({ ...line, hidden: true })),
+    { key: chinaTrace.lineKey, sourceHostId: chinaTrace.sourceHostId, onOpenRouteTrace: () => openChinaTrace(chinaTrace.lineKey) },
+  ] : chinaChartRoutes, [chinaTrace, chinaChartRoutes, openChinaTrace]);
+  const chinaAnalysisRoutes = useChinaRouteSelection(analysisLines, chinaCatalog);
 
   const mapSource = useMemo(() => {
     const curHost = hosts.find((h) => h.id === srcHostId);
@@ -2803,6 +2818,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   }, [regionTargetClusters, isChinaPoint, metricStat, traceIndex]);
 
   const selectObservationLine = useCallback((line: any) => {
+    setGeoChinaKey('');
     // 从告警定位到隐藏的四网目标时，同时显示该目标和详情。
     if (isChinaPoint(line)) setShowChinaPoints(true);
     setGeoInspect(inspectGeoLine(line));
@@ -2920,8 +2936,13 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const geoActiveTarget = geoInspect && pickObservationLine(targetChoices, geoInspect.nodeKey, geoInspect);
   const geoActiveLines = geoInspect && targetChoices.get(geoInspect.nodeKey);
   const activeTrace = traceLinkForTarget(srcHostId, geoActiveTarget, traceSelection);
+  const geoChinaLine = geoActiveTarget ? chinaTraceChoices.get(pinnedLineKey(srcHostId, geoActiveTarget)) : undefined;
+  const geoChinaSelection = chinaTraceChoices.get(geoChinaKey);
+  const geoChinaTrace = geoChinaLine && geoChinaSelection &&
+    chinaTraceFamilies(chinaTraceChoices, geoChinaLine).get(geoChinaSelection.family) === geoChinaKey
+    ? geoChinaSelection : geoChinaLine;
   const mapLine = geoActiveTarget && geoActiveLines && observedFamilyLine(
-    geoActiveLines, geoActiveTarget, preferredGeoDetailView === 'trace' ? activeTrace?.family : undefined);
+    geoActiveLines, geoActiveTarget, preferredGeoDetailView === 'trace' ? activeTrace?.family ?? geoChinaTrace?.family : undefined);
   const selectedMapTargetId = mapLine ? lineKey(mapLine) : undefined;
 
   const toggleChinaPoints = (visible: boolean) => {
@@ -3569,10 +3590,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     });
   }, []);
 
-  const handleOpenTraceDrawer = useCallback((target: TraceRouteDrawerTarget) => {
-    setTraceDrawerTarget(target);
-  }, []);
-
   const handleTimeRangeSelect = useCallback((f: number, t: number) => {
     setTimeRange(timeRangeFromMs(f, t));
   }, []);
@@ -3854,6 +3871,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const tourIsps = useMemo(() => availableChinaIsps.filter(isp => isp !== '教育网'), [availableChinaIsps]);
   const clearChinaSource = useCallback(() => {
     skippedTourSources.current.clear();
+    setChinaTraceKey('');
     setSelectedLines([]);
     setChinaTrendDismissed(true);
     chinaIspStore.setHoveredCell(null);
@@ -3993,7 +4011,33 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   );
   const targetErrorHint = targetError && <p role="alert" className="text-xs text-hm-error break-words">{targetError}</p>;
 
-  const geoDetailView = (preferredGeoDetailView === 'trace' && !activeTrace) ||
+  const renderChinaTrace = (target: ChinaTraceTarget, inGlobal = false) => {
+    const families = chinaTraceFamilies(chinaTraceChoices, target);
+    const familyPicker = (
+      <SegmentedControl size="xs" mono aria-label="路由协议栈" value={target.family}
+        options={(['ipv4', 'ipv6'] as const).filter(f => families.has(f)).map(f => ({
+          value: f, label: f === 'ipv4' ? 'IPv4' : 'IPv6',
+        }))}
+        onChange={f => {
+          const key = families.get(f);
+          if (!key) return;
+          if (!inGlobal) return openChinaTrace(key);
+          const measured = geoActiveLines?.find(t => pinnedLineKey(srcHostId, t) === key);
+          if (measured) selectObservationLine(measured);
+          else setGeoChinaKey(key);
+        }} />
+    );
+    return (
+      <Suspense fallback={<LoadingPill label="正在加载路由…" />}>
+        <RouteHistoryPanel kind="china" sourceHostId={target.sourceHostId} sourceName={target.sourceHostName}
+          iata={target.iata} isp={target.isp} targetName={target.cityLabel + target.isp} family={target.family}
+          familyPicker={familyPicker} cursor={chinaTraceCursor} onCursorChange={setChinaTraceCursor}
+          onTraceUpdated={updateChinaTrace} />
+      </Suspense>
+    );
+  };
+
+  const geoDetailView = (preferredGeoDetailView === 'trace' && !activeTrace && !geoChinaTrace) ||
     (preferredGeoDetailView === 'bandwidth' && !activeGeoBwContext) ? 'latency' : preferredGeoDetailView;
   const traceFamilyPicker = geoDetailView === 'trace' && activeTrace && (
     <SegmentedControl<TraceLink['family']>
@@ -4008,11 +4052,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const geoDetailPanel = subTab === 'global' && geoPanelOpen && geoInspect && geoActiveTarget && geoSummary && (
     <div className="@container/link space-y-2">
       <div className={geoDetailView === 'trace' ? 'hm-route-layout' : 'flex flex-wrap items-center justify-between gap-2'}>
-        <LinkDetailTabs view={geoDetailView} chart={geoDetailChartTab} hasTrace={!!activeTrace} hasBandwidth={!!activeGeoBwContext}
+        <LinkDetailTabs view={geoDetailView} chart={geoDetailChartTab} hasTrace={!!activeTrace || !!geoChinaTrace} singleDirection={!!geoChinaTrace} hasBandwidth={!!activeGeoBwContext}
           onViewChange={setGeoDetailView} onChartChange={setGeoDetailChartTab} />
+        {geoDetailView === 'trace' && geoChinaTrace && renderChinaTrace(geoChinaTrace, true)}
         {geoDetailView === 'trace' && activeTrace && (
           <Suspense fallback={<LoadingPill label="正在加载双向路由…" />}>
-            <GlobalRoutePanel {...activeTrace} familyPicker={traceFamilyPicker} sourceName={currentSourceName}
+            <RouteHistoryPanel kind="global" {...activeTrace} familyPicker={traceFamilyPicker} sourceName={currentSourceName}
               cursor={traceCursor} onCursorChange={setTraceCursor} refreshOverview={refreshNetwork}
               recorded={recordedFamilies(traceIndex, activeTrace.targetHostId).includes(activeTrace.family)}
               targetName={hostNameMap.get(activeTrace.targetHostId) || cleanTargetName(geoActiveTarget.target_name)} />
@@ -4528,7 +4573,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           availableIsps={chinaSourceTour ? tourIsps : availableChinaIsps}
           sourceTour={chinaSourceTour}
           onNextSource={chinaSourceTour && chinaSourceIDs.length > 1 ? advanceChinaSource : undefined}
-          enabled={!showNetSkeleton}
+          enabled={!showNetSkeleton && !chinaTrace}
           itemHealthMap={chinaIspHealthMap}
           resetKey={`${srcHostId}|${effectiveChinaProto}|${effectiveChinaFamily}|${chinaTourEpoch}`}
         />
@@ -4621,8 +4666,16 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                 const otherHas =
                   otherFam === 'ipv6' ? chinaFamilyStats.v6Total > 0 : chinaFamilyStats.v4Total > 0;
                 const hasTrendContent = selectedLineItems.length > 0 || pinnedChinaHistograms.length > 0;
-                const chinaSplitActive = hasTrendContent && !chinaTrendDismissed;
+                const chinaSplitActive = (!!chinaTrace || hasTrendContent) && !chinaTrendDismissed;
+                const backToChinaCharts = () => {
+                  if (chinaTrace && !selectedLineItems.length && chinaTrace.sourceHostId === srcHostId) {
+                    const entry = allChinaEntries.find(e => pinnedLineKey(srcHostId, e.lineMeta) === chinaTrace.lineKey);
+                    if (entry) toggleCompareTarget(entry.lineMeta);
+                  }
+                  setChinaTraceKey('');
+                };
                 const handleCloseChinaTrend = () => {
+                  setChinaTraceKey('');
                   setSelectedLines([]);
                   if (pinnedLines.length > 0 || pinnedChinaHistograms.length > 0) {
                     setChinaTrendDismissed(true);
@@ -4709,6 +4762,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                           icon={<X />}
                           iconPosition="start"
                           onClick={() => {
+                            setChinaTraceKey('');
                             setSelectedLines([]);
                             setChinaTrendDismissed(false);
                           }}
@@ -4751,13 +4805,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                     </>}
                   />
                 );
-                const renderTrendHeader = (showClose: boolean, expandCtx?: ChinaISPStageTrendPanelContext) => (
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 min-h-[28px]">
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <Activity className="size-4 text-hm-accent shrink-0" />
-                      <h3 className="text-sm font-semibold tracking-tight text-[var(--hm-text)]">
-                        链路质量分析（{rangeLabelText}）
-                      </h3>
+                const trendMeta = (
+                  <>
                       {pinnedLines.length > 0 && (
                         <StatusPill tone="info" className="gap-1.5">
                           <Pin className="w-3 h-3 fill-current shrink-0" />
@@ -4794,42 +4843,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                         </div>
                       )}
                       {compareLoading && <StatusPill tone="info" dot pulse>加载中...</StatusPill>}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {selectedLineItems.length > 0 && (
-                        <SegmentedControl
-                          size="xs"
-                          aria-label="趋势显示模式"
-                          value={chinaChartMode}
-                          onChange={setChinaChartMode}
-                          options={[
-                            { value: 'smokeping', label: '烟雾分图' },
-                            { value: 'overlay', label: '叠加折线' },
-                          ]}
-                        />
-                      )}
-                      {hasTrendContent && (
-                        <ChinaISPTrendExportButton title={`链路质量分析（${rangeLabelText}）`} />
-                      )}
-                      {expandCtx && (
-                        <ChinaISPTrendExpandButton
-                          expanded={expandCtx.expanded}
-                          toggleExpanded={expandCtx.toggleExpanded}
-                        />
-                      )}
-                      {showClose && hasTrendContent && (
-                        <button
-                          type="button"
-                          onClick={handleCloseChinaTrend}
-                          title="关闭链路质量分析"
-                          aria-label="关闭链路质量分析"
-                          className="size-7 rounded-full inline-flex items-center justify-center border border-black/[0.08] dark:border-white/[0.13] bg-black/[0.03] dark:bg-white/[0.07] text-[var(--hm-muted)] hover:text-[var(--hm-text)] hover:bg-black/[0.07] dark:hover:bg-white/[0.14] transition-colors cursor-pointer shrink-0"
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  </>
                 );
 
                 const renderTrendCharts = () => (
@@ -4919,27 +4933,18 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                   </>
                 );
 
-                const splitTrendPanel: ChinaISPStageTrendPanelProp = chinaSplitActive
-                  ? (expandCtx) => (
-                      <>
-                        <div className="shrink-0 px-4 py-3 border-b border-black/[0.07] dark:border-white/[0.10] bg-white/76 dark:bg-[#0b1220]/76 backdrop-blur-xl">
-                          {renderTrendHeader(true, expandCtx)}
-                        </div>
-                        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
-                          {renderTrendCharts()}
-                          {renderHistograms()}
-                        </div>
-                      </>
-                    )
-                  : undefined;
-
-                const belowTrendPanel = hasTrendContent ? (
-                  <div ref={chinaTrendRef} role="region" aria-label="链路质量分析面板" data-export-trend-root="" className="hm-card p-4 md:p-5 space-y-3.5 scroll-mt-[148px]">
-                    {renderTrendHeader(true)}
-                    {renderTrendCharts()}
-                    {renderHistograms()}
-                  </div>
-                ) : undefined;
+                const showHistogram = chinaDetailChart === 'histogram' || !selectedLineItems.length;
+                const renderPanel = (split?: ChinaISPStageTrendPanelContext) => (
+                  <ChinaLinkPanel split={split} stackedRef={chinaTrendRef} title={`链路质量分析（${rangeLabelText}）`}
+                    mode={chinaChartMode} onMode={setChinaChartMode} meta={trendMeta} lines={selectedLineItems}
+                    hidden={hiddenChinaLines}
+                    trace={chinaTrace && { current: chinaTrace, targets: chinaTraceChoices,
+                      onSelect: openChinaTrace, panel: renderChinaTrace(chinaTrace) }}
+                    chart={showHistogram ? 'histogram' : 'trend'} onChart={setChinaDetailChart}
+                    onClose={handleCloseChinaTrend} onBack={backToChinaCharts}>
+                    {showHistogram ? renderHistograms() : renderTrendCharts()}
+                  </ChinaLinkPanel>
+                );
 
                 return (
                   <ConnectedChinaGlobeAndMatrix
@@ -4954,7 +4959,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                     effectiveChinaFamily={effectiveChinaFamily}
                     effectiveChinaProto={effectiveChinaProto}
                     srcHostId={srcHostId}
-                    sourceDisplayName={srcHostObj?.name || overview?.source_host_name || srcHostId}
                     selectedLines={selectedLines}
                     pinnedLines={pinnedLines}
                     overviewHealthGroups={overview?.health_groups}
@@ -4967,19 +4971,19 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                     isSoftNetRefreshing={isSoftNetRefreshing || showNetSkeleton}
                     windowShortLabel={windowShortLabel}
                     onToggleCompareTarget={toggleCompareTarget}
-                    onOpenTraceDrawer={handleOpenTraceDrawer}
+                    onOpenTrace={openChinaTrace}
                     onFocusHealthGroup={handleFocusChinaHealthGroup}
                     onCompareHealthGroup={handleCompareChinaHealthGroup}
                     desktopTopOverlay={desktopTopOverlay}
                     splitActive={chinaSplitActive}
-                    splitTrendPanel={splitTrendPanel}
-                    belowTrendPanel={belowTrendPanel}
+                    splitTrendPanel={chinaSplitActive && renderPanel}
+                    belowTrendPanel={chinaSplitActive && renderPanel()}
                   />
                 );
               })()}
 
               {/* 移动端选中后底部浮出胶囊「已选 N 条 · 看趋势 ↓」 */}
-              {isMobile && selectedLineItems.length > 0 && !chinaTrendVisible && (
+              {isMobile && !chinaTrace && !chinaTrendDismissed && selectedLineItems.length > 0 && !chinaTrendVisible && (
                 <GlassButton
                   size="md"
                   material="tinted"
@@ -6512,39 +6516,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
         </>
       )}
 
-      {/* 中国四网 NextTrace 路由可视化详情与历史留存抽屉（仅打开时按需懒加载） */}
-      {traceDrawerTarget !== null && (
-        <Suspense fallback={null}>
-          <TraceRouteDrawer
-            target={traceDrawerTarget}
-            onClose={() => setTraceDrawerTarget(null)}
-            onOverridesChanged={() => {
-              void loadTraces();
-            }}
-            onTraceUpdated={(rec) => {
-              const fam = (rec.family || 'ipv4').toLowerCase();
-              const iataUp = (rec.iata || '').toUpperCase();
-              const key = `${fam}|${iataUp}|${rec.isp || ''}`;
-              if (!rec.source_host_id || rec.source_host_id === srcHostId) {
-                setTraces(prev => ({ sourceId: srcHostId, items: { ...(prev.sourceId === srcHostId ? prev.items : {}), [key]: rec } }));
-              }
-              setPinnedLines((prev) =>
-                prev.map((p) => {
-                  if (
-                    p.source_host_id === rec.source_host_id &&
-                    (p.family || 'ipv4').toLowerCase() === fam &&
-                    (p.iata || '').toUpperCase() === iataUp &&
-                    p.isp === rec.isp
-                  ) {
-                    return { ...p, trace: rec };
-                  }
-                  return p;
-                })
-              );
-            }}
-          />
-        </Suspense>
-      )}
     </div>
   );
 };

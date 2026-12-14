@@ -1,10 +1,14 @@
 package storage
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -232,6 +236,9 @@ func (s *MetaStore) deleteNetTracesBatched(whereSQL string, args ...any) (int64,
 		if err := tx.Commit(); err != nil {
 			return total, err
 		}
+		if n > 0 {
+			s.traceHistoryRevision.Store(rand.Text())
+		}
 		total += n
 		if len(ids) < batchSize {
 			break
@@ -270,19 +277,24 @@ func (s *MetaStore) InsertNetTrace(rec *model.NetTraceRecord) error {
 	if err != nil {
 		return err
 	}
-	id, _ := res.LastInsertId()
-	rec.ID = id
-	if err := upsertNetTraceLatestTx(tx, rec, colAt, 0); err != nil {
+	// 只有事务提交后的主键才能作为单线追踪已落库的凭证。
+	stored := *rec
+	stored.ID, err = res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if err := upsertNetTraceLatestTx(tx, &stored, colAt, 0); err != nil {
 		return err
 	}
 	if rec.Success {
-		if err := upsertNetTraceLatestTx(tx, rec, colAt, 1); err != nil {
+		if err := upsertNetTraceLatestTx(tx, &stored, colAt, 1); err != nil {
 			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	rec.ID = stored.ID
 	s.traceGen.Add(1)
 	return nil
 }
@@ -457,9 +469,69 @@ func (s *MetaStore) ListLatestSuccessNetTraces(sourceHostID string) ([]model.Net
 	return out, rows.Err()
 }
 
+// NetTraceHistoryRevision 只用于判断管理端已缓存的四网旧页是否应重新读取。
+func (s *MetaStore) NetTraceHistoryRevision() string {
+	return s.traceHistoryRevision.Load().(string)
+}
+
+func traceHistoryLimit(limit int) int {
+	if limit <= 0 || limit > 100 {
+		return 30
+	}
+	return limit
+}
+
+// traceHistoryKey 将游标绑定到具体方向和线路。摘要只校验查询条件与分页位置，
+// 不代表访问权限。每页仍须按当前调用方鉴权并在 SQL 中限定线路。
+type traceHistoryKey []string
+
+var errTraceCursor = errors.New("路由历史游标无效，请使用同一线路上一页返回的 next_cursor")
+
+func (key traceHistoryKey) cursor(at time.Time, id int64) string {
+	pos := at.UTC().Format(time.RFC3339Nano) + "\n" + strconv.FormatInt(id, 10)
+	raw, _ := json.Marshal([]any{key, pos})
+	sum := sha256.Sum256(raw)
+	return base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, "%s\n%x", pos, sum[:12]))
+}
+
+func (key traceHistoryKey) before(cursor string) (time.Time, int64, error) {
+	if len(cursor) > 128 {
+		return time.Time{}, 0, errTraceCursor
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	stamp, rest, _ := strings.Cut(string(raw), "\n")
+	rowID, _, _ := strings.Cut(rest, "\n")
+	at, timeErr := time.Parse(time.RFC3339Nano, stamp)
+	id, idErr := strconv.ParseInt(rowID, 10, 64)
+	if err != nil || timeErr != nil || idErr != nil || id <= 0 || cursor != key.cursor(at, id) {
+		return time.Time{}, 0, errTraceCursor
+	}
+	return at, id, nil
+}
+
+type NetTraceHistoryQuery struct {
+	SourceHostID string
+	IATA         string
+	ISP          string
+	Family       string
+	Limit        int
+	Cursor       string
+}
+
+func (q NetTraceHistoryQuery) SingleRoute() bool {
+	return q.SourceHostID != "" && q.IATA != "" && q.ISP != "" && (q.Family == "ipv4" || q.Family == "ipv6")
+}
+
 // ListNetTraceHistory 按源节点 + 城市 + 运营商 + 协议族查询历史留存路由记录（含完整逐跳数据）。
 func (s *MetaStore) ListNetTraceHistory(sourceHostID, iata, isp, family string, limit int) ([]model.NetTraceRecord, error) {
-	return s.listNetTraceHistory(sourceHostID, iata, isp, family, nil, "", limit)
+	req := NetTraceHistoryQuery{SourceHostID: sourceHostID, IATA: iata, ISP: isp, Family: family, Limit: limit}
+	items, _, err := s.listNetTraceHistory(req, nil, nil, "", false)
+	return items, err
+}
+
+// ListNetTraceHistoryPage 只有单条线路可翻页。allowedSources 为 nil 时不限源，空切片不匹配任何源。
+func (s *MetaStore) ListNetTraceHistoryPage(req NetTraceHistoryQuery, allowedSources []string) ([]model.NetTraceRecord, string, error) {
+	return s.listNetTraceHistory(req, allowedSources, nil, "", req.SingleRoute())
 }
 
 // ListNetTraceHistoryForTarget 先按当前 TCP 目标过滤，再取最近的记录。
@@ -474,30 +546,35 @@ func (s *MetaStore) ListNetTraceHistoryForTarget(t model.NetProbeTarget, legacyI
 		iata == "" || isp == "" || (family != "ipv4" && family != "ipv6") {
 		return nil, errors.New("无效的四网 TCP 追踪目标")
 	}
-	return s.listNetTraceHistory(t.SourceHostID, iata, isp, family, &t, legacyICMPID, limit)
+	req := NetTraceHistoryQuery{SourceHostID: t.SourceHostID, IATA: iata, ISP: isp, Family: family, Limit: limit}
+	items, _, err := s.listNetTraceHistory(req, nil, &t, legacyICMPID, false)
+	return items, err
 }
 
-func (s *MetaStore) listNetTraceHistory(sourceHostID, iata, isp, family string, target *model.NetProbeTarget, legacyICMPID string, limit int) ([]model.NetTraceRecord, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
+func (s *MetaStore) listNetTraceHistory(req NetTraceHistoryQuery, allowedSources []string, target *model.NetProbeTarget, legacyICMPID string, paged bool) ([]model.NetTraceRecord, string, error) {
+	limit := traceHistoryLimit(req.Limit)
 	q := `SELECT ` + traceSelectCols + ` FROM net_traces WHERE 1=1`
 	var args []any
-	if sourceHostID != "" {
+	if req.SourceHostID != "" {
 		q += ` AND source_host_id=?`
-		args = append(args, sourceHostID)
+		args = append(args, req.SourceHostID)
 	}
-	if iata != "" {
+	if allowedSources != nil {
+		raw, _ := json.Marshal(allowedSources)
+		q += ` AND source_host_id IN (SELECT value FROM json_each(?))`
+		args = append(args, string(raw))
+	}
+	if req.IATA != "" {
 		q += ` AND iata=?`
-		args = append(args, iata)
+		args = append(args, req.IATA)
 	}
-	if isp != "" {
+	if req.ISP != "" {
 		q += ` AND isp=?`
-		args = append(args, isp)
+		args = append(args, req.ISP)
 	}
-	if family != "" {
+	if req.Family != "" {
 		q += ` AND family=?`
-		args = append(args, family)
+		args = append(args, req.Family)
 	}
 	if target != nil {
 		// 旧记录未保存端口，只有在目标最后一次更新后采集的记录才可归入当前入口。
@@ -513,22 +590,54 @@ func (s *MetaStore) listNetTraceHistory(sourceHostID, iata, isp, family string, 
 		}
 		q += ")"
 	}
-	q += ` ORDER BY collected_at DESC, id DESC LIMIT ?`
-	args = append(args, limit)
+	key := traceHistoryKey{"china", req.SourceHostID, req.IATA, req.ISP, req.Family}
+	if req.Cursor != "" {
+		if !paged {
+			return nil, "", errTraceCursor
+		}
+		at, id, err := key.before(req.Cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		// 先按整秒用索引收窄范围，再精确比较纳秒和主键。
+		q += ` AND collected_at<=? AND (rtrim(collected_at,'Z'),id)<(?,?)`
+		args = append(args, at.Format(time.RFC3339), strings.TrimSuffix(at.Format(time.RFC3339Nano), "Z"), id)
+	}
+	if paged {
+		// UTC RFC3339Nano 的末尾 Z 会颠倒同一秒内不同精度的记录。
+		// 先按线路索引找到本页末尾所在的整秒，连同该秒的所有候选一起精排，
+		// 避免每页都读取整条线路的历史逐跳 JSON。
+		q = `WITH candidates AS NOT MATERIALIZED (` + q + `)
+			SELECT * FROM candidates WHERE collected_at >= (
+				SELECT substr(min(collected_at),1,19) FROM (
+					SELECT collected_at FROM candidates ORDER BY collected_at DESC LIMIT ?
+				)
+			) ORDER BY rtrim(collected_at,'Z') DESC, id DESC LIMIT ?`
+		args = append(args, limit+1, limit+1)
+	} else {
+		q += ` ORDER BY collected_at DESC, id DESC LIMIT ?`
+		args = append(args, limit)
+	}
 	rows, err := s.ro().Query(q, args...)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
-	out := make([]model.NetTraceRecord, 0)
+	out := make([]model.NetTraceRecord, 0, limit)
+	var next string
 	for rows.Next() {
+		if len(out) == limit {
+			last := out[limit-1]
+			next = key.cursor(last.CollectedAt, last.ID)
+			break
+		}
 		r, err := scanNetTrace(rows, true)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		out = append(out, *r)
 	}
-	return out, rows.Err()
+	return out, next, rows.Err()
 }
 
 func (s *MetaStore) PurgeOldNetTraces(keepDays int) (int64, error) {
@@ -695,6 +804,8 @@ func (s *MetaStore) UpsertIPGeoOverride(ov *model.IPGeoOverride) error {
 	)
 	if err == nil {
 		s.traceGen.Add(1)
+		s.traceHistoryRevision.Store(rand.Text())
+		s.globalHistoryRevision.Store(rand.Text())
 	}
 	return err
 }
@@ -712,6 +823,8 @@ func (s *MetaStore) DeleteIPGeoOverride(rawIP string) (bool, error) {
 	n, _ := res.RowsAffected()
 	if n > 0 {
 		s.traceGen.Add(1)
+		s.traceHistoryRevision.Store(rand.Text())
+		s.globalHistoryRevision.Store(rand.Text())
 	}
 	return n > 0, nil
 }

@@ -51,7 +51,7 @@ function targetHint(lines: Target[]) {
   return parts.join(' · ');
 }
 
-function Endpoint({ source, name, placeholder }: { source?: boolean; name?: string; placeholder: string }) {
+export function Endpoint({ source, name, placeholder }: { source?: boolean; name?: string; placeholder: string }) {
   const short = name?.split(/\s*>\s*/).at(-1);
   return (
     <span className="hm-endpoint-label">

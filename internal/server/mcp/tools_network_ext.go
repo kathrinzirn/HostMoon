@@ -10,6 +10,7 @@ import (
 
 	"hostmoon/internal/server/domain"
 	"hostmoon/internal/server/nettrace"
+	"hostmoon/internal/server/storage"
 	"hostmoon/pkg/geo"
 	"hostmoon/pkg/model"
 )
@@ -109,8 +110,8 @@ func networkExtTools() []toolDef {
 		{
 			Name:     "network_trace_manage",
 			MinScope: model.ScopeReadOnly,
-			Description: "管理全球网络双向路由、中国四网路由与跳点 IP 地理位置人工标定。全球网络用 get_global_settings / set_global_settings 读取候选方向的可用协议 from_a、from_b，按 global_config.links 配置 TCP、UDP 或 ICMP 和两端各自的目标端口，还可设置 NAT 公网出口（全局 admin_full）。history / run 同传两端主机 ID 与地址族，使用已保存的配置。history 的 protocol、source_port、target_port 表示当前设置，items 中按方向返回实测协议、目标和 used_public_egress。四网支持查询最新追踪（list_latest）、历史记录（history）、" +
-				"手动触发单线/全量追踪（run，ops_standard）、检测节点追踪能力（nodes_status）、" +
+			Description: "管理全球网络双向路由、中国四网路由与跳点 IP 地理位置人工标定。全球网络用 get_global_settings / set_global_settings 读取候选方向的可用协议 from_a、from_b，按 global_config.links 配置 TCP、UDP 或 ICMP 和两端各自的目标端口，还可设置 NAT 公网出口（全局 admin_full）。history / run 同传两端主机 ID 与地址族，使用已保存的配置。history 的 protocol、source_port、target_port 表示当前设置，items 中按方向返回实测协议、目标和 used_public_egress。全球与四网单条线路 history 按时间从新到旧分页，返回 can_run、全局标定权限 can_edit_geo 和可选 next_cursor。单线 history_revision 变化时应丢弃旧页重读。全球用 history_id、四网用 id 区分同一时刻的轮次。四网支持查询最新追踪（list_latest）、历史记录（history）、" +
+				"手动触发单线/全量追踪（run，ops_standard，单线未写入历史时返回错误，已写入的轮次检查 record.success 和 record.error）、检测节点追踪能力（nodes_status）、" +
 				"管理 IP 地理位置人工标定覆写（list_geo_overrides / upsert_geo_override / delete_geo_override）、" +
 				"读写路由追踪调度配置与测试 API v4 Token（get_settings / set_settings / test_v4_token）。",
 			InputSchema: map[string]any{
@@ -140,10 +141,11 @@ func networkExtTools() []toolDef {
 					"preview_public_egress_host_ids": traceEgressHostsSchema("仅 get_global_settings 可用。按完整草稿名单预览节点与链路，不写入、不探测。[] 预览全部关闭，省略使用当前名单。config 仍返回已保存版本。"),
 					"host_id":                        map[string]any{"type": "string", "description": "nodes_status 可选过滤主机 ID"},
 					"iata":                           map[string]any{"type": "string", "description": "城市/机场 IATA 代码（如 PEK / SHA / CAN / HKG）"},
-					"isp":                            map[string]any{"type": "string", "description": "运营商（如 CT/CU/CM/CERNET 或 ASN）"},
+					"isp":                            map[string]any{"type": "string", "description": "四网运营商（如电信、联通、移动、教育网），与记录中的 isp 一致"},
 					"family":                         map[string]any{"type": "string", "enum": []string{"ipv4", "ipv6"}},
 					"all":                            map[string]any{"type": "boolean", "description": "run 时设为 true 异步触发该源主机全量四网追踪"},
-					"limit":                          map[string]any{"type": "integer", "description": "history 返回条数（默认 30，最大 100）"},
+					"limit":                          map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 30, "description": "history 每页轮次（默认 30，最多 100）"},
+					"cursor":                         map[string]any{"type": "string", "maxLength": 128, "description": "仅 history 使用。首屏省略或传空，后续原样传上一页的 next_cursor，末页省略 next_cursor。保持 source_host_id、family 及全球 target_host_id 或四网 iata、isp 不变。混合查询不分页。"},
 					"ip":                             map[string]any{"type": "string", "description": "人工地理位置标定目标 IPv4/IPv6"},
 					"location_text":                  map[string]any{"type": "string", "description": "人工标定覆盖文字说明（≤120 字符）"},
 					"lat":                            map[string]any{"type": "number", "description": "自定义纬度（内置 IATA 未收录时必填）"},
@@ -293,6 +295,7 @@ func (s *Server) handleNetworkTraceManage(ctx context.Context, caller domain.Cal
 		PreviewPublicEgressHostIDs []string                 `json:"preview_public_egress_host_ids"`
 		All                        bool                     `json:"all"`
 		Limit                      int                      `json:"limit"`
+		Cursor                     json.RawMessage          `json:"cursor"`
 		IP                         string                   `json:"ip"`
 		LocationText               string                   `json:"location_text"`
 		Lat                        *float64                 `json:"lat"`
@@ -302,6 +305,10 @@ func (s *Server) handleNetworkTraceManage(ctx context.Context, caller domain.Cal
 	}
 	if err := decodeMCPArgs(rawArgs, &a); err != nil {
 		return wrapErr(nil, err)
+	}
+	var cursor string
+	if a.Cursor != nil && (a.Action != "history" || string(a.Cursor) == "null" || json.Unmarshal(a.Cursor, &cursor) != nil) {
+		return wrapErr(nil, errors.New("cursor 必须为字符串且仅用于 history 查询"))
 	}
 	if a.PreviewPublicEgressHostIDs != nil && a.Action != "get_global_settings" {
 		return wrapErr(nil, errors.New("出口策略草稿仅用于 get_global_settings 预览"))
@@ -313,7 +320,7 @@ func (s *Server) handleNetworkTraceManage(ctx context.Context, caller domain.Cal
 			a.IATA != "" || a.ISP != "" || a.All || (a.Action != "history" && a.Action != "run") {
 			return wrapErr(nil, errors.New("请为全球 history / run 指定有效的目标主机，勿混用四网参数"))
 		}
-		req := domain.GlobalTraceQuery{SourceHostID: a.SourceHostID, TargetHostID: target, Family: a.Family, Limit: a.Limit}
+		req := domain.GlobalTraceQuery{SourceHostID: a.SourceHostID, TargetHostID: target, Family: a.Family, Limit: a.Limit, Cursor: cursor}
 		if a.Action == "history" {
 			return wrapErr(s.svc.GetGlobalTraceHistory(ctx, caller, req))
 		}
@@ -381,50 +388,10 @@ func (s *Server) handleNetworkTraceManage(ctx context.Context, caller domain.Cal
 		}, false
 
 	case "history":
-		sourceID := strings.TrimSpace(a.SourceHostID)
-		if sourceID != "" {
-			if err := s.svc.Authorize(caller, model.ScopeReadOnly, sourceID); err != nil {
-				return wrapErr(nil, err)
-			}
-		} else if err := s.svc.Authorize(caller, model.ScopeReadOnly); err != nil {
-			return wrapErr(nil, err)
-		}
-		limit := a.Limit
-		if limit <= 0 || limit > 100 {
-			limit = 30
-		}
-		items, err := s.svc.Meta.ListNetTraceHistory(sourceID, strings.ToUpper(strings.TrimSpace(a.IATA)), strings.TrimSpace(a.ISP), strings.ToLower(strings.TrimSpace(a.Family)), limit)
-		if err != nil {
-			return wrapErr(nil, err)
-		}
-		geoOverrides, _ := s.svc.Meta.GetIPGeoOverrideMap()
-		hosts, _ := s.svc.Meta.ListHosts()
-		hostMap := make(map[string]model.Host, len(hosts))
-		for _, h := range hosts {
-			hostMap[h.ID] = h
-		}
-		out := make([]model.NetTraceRecord, 0, len(items))
-		for _, it := range items {
-			h, ok := hostMap[it.SourceHostID]
-			if !ok {
-				if caller.IsHostScoped() {
-					continue
-				}
-			} else {
-				if caller.IsHostScoped() && !caller.CanAccessHost(h) {
-					continue
-				}
-				it.SourceHostName = h.Name
-			}
-			if len(it.Hops) > 0 && len(geoOverrides) > 0 {
-				it.Hops = model.ApplyIPGeoOverrides(it.Hops, geoOverrides)
-			}
-			if ok && it.Success && len(it.Hops) > 0 {
-				it.Waypoints = model.ExtractTraceWaypoints(h.Lat, h.Lon, it.IATA, it.Hops)
-			}
-			out = append(out, it)
-		}
-		return map[string]any{"items": out}, false
+		return wrapErr(s.svc.GetNetTraceHistory(caller, storage.NetTraceHistoryQuery{
+			SourceHostID: a.SourceHostID, IATA: a.IATA, ISP: a.ISP,
+			Family: a.Family, Limit: a.Limit, Cursor: cursor,
+		}))
 
 	case "run":
 		if s.svc.Traces == nil {
@@ -434,10 +401,10 @@ func (s *Server) handleNetworkTraceManage(ctx context.Context, caller domain.Cal
 		if srcID == "" {
 			return wrapErr(nil, errors.New("source_host_id 不能为空"))
 		}
-		if err := s.svc.Authorize(caller, model.ScopeOpsStandard, srcID); err != nil {
-			return wrapErr(nil, err)
-		}
 		if a.All || (strings.TrimSpace(a.IATA) == "" && strings.TrimSpace(a.ISP) == "") {
+			if err := s.svc.Authorize(caller, model.ScopeOpsStandard, srcID); err != nil {
+				return wrapErr(nil, err)
+			}
 			st, err := s.svc.Traces.StartHostTraceAsync(srcID)
 			if err != nil {
 				return wrapErr(nil, err)
@@ -445,22 +412,7 @@ func (s *Server) handleNetworkTraceManage(ctx context.Context, caller domain.Cal
 			s.svc.Meta.WriteAudit(caller.Actor, caller.SourceIP, "nettrace.run_all", srcID, st.Message, "ok")
 			return map[string]any{"accepted": true, "run_status": st}, false
 		}
-		tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		defer cancel()
-		rec, err := s.svc.Traces.TraceSingle(tctx, srcID, a.IATA, a.ISP, a.Family)
-		if err != nil && rec == nil {
-			return wrapErr(nil, err)
-		}
-		if rec != nil && len(rec.Hops) > 0 {
-			if geoOverrides, gErr := s.svc.Meta.GetIPGeoOverrideMap(); gErr == nil && len(geoOverrides) > 0 {
-				rec.Hops = model.ApplyIPGeoOverrides(rec.Hops, geoOverrides)
-			}
-			if h, hErr := s.svc.Meta.GetHost(srcID); hErr == nil && h != nil && rec.Success {
-				rec.Waypoints = model.ExtractTraceWaypoints(h.Lat, h.Lon, rec.IATA, rec.Hops)
-			}
-		}
-		s.svc.Meta.WriteAudit(caller.Actor, caller.SourceIP, "nettrace.run_single", srcID, a.IATA+"/"+a.ISP+"/"+a.Family, "ok")
-		return map[string]any{"record": rec}, false
+		return wrapErr(s.svc.RunSingleNetTrace(ctx, caller, srcID, a.IATA, a.ISP, a.Family))
 
 	case "nodes_status":
 		if s.svc.Traces == nil {

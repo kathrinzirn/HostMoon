@@ -1,0 +1,105 @@
+.hm-trace-calendar {
+  --cal-gold: var(--hm-gold-text);
+  container: history / inline-size;
+  border-radius: 15px;
+  border: 1px solid var(--hm-border);
+  color: var(--hm-text);
+  background: var(--hm-surface);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+}
+.hm-cal-top, .hm-cal-month, .hm-cal-subhead, .hm-cal-legend, .hm-cal-line, .hm-trace-diff,
+.hm-cal-legend span, .hm-cal-marks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hm-cal-top {
+  background: linear-gradient(102deg, var(--hm-accent-soft), transparent);
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--hm-border);
+}
+.hm-cal-month { gap: 2px; font-size: 13px; }
+.hm-cal-month strong { min-width: 6.7em; text-align: center; font-weight: 650; }
+.hm-cal-count, .hm-cal-legend { font-size: 11px; color: var(--hm-muted); }
+.hm-trace-calendar button { cursor: pointer; transition: color .15s, background-color .15s; }
+.hm-trace-calendar button:disabled { cursor: default; }
+.hm-trace-calendar button:focus-visible { outline: 2px solid var(--hm-focus); outline-offset: -2px; }
+.hm-cal-top .hm-cal-link { margin-left: auto; padding: 6px; color: var(--hm-accent); font-size: 11.5px; font-weight: 550; }
+.hm-cal-link:hover { text-decoration: underline; }
+.hm-cal-content { display: grid; grid-template-columns: minmax(251px, 42%) minmax(0, 1fr); }
+.hm-cal-dates { padding: 10px 14px 12px; }
+.hm-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.hm-cal-grid > span { text-align: center; color: var(--hm-muted); font-size: 10.5px; padding-bottom: 3px; }
+.hm-cal-grid button {
+  position: relative;
+  height: 33px;
+  font-weight: 550;
+  border-radius: 9px;
+  padding-bottom: 5px;
+  background: color-mix(in srgb, var(--hm-accent) 6%, transparent);
+}
+.hm-cal-grid button:disabled { background: transparent; color: var(--hm-muted); opacity: .55; font-weight: 400; }
+.hm-cal-grid [aria-current] { box-shadow: inset 0 0 0 1px var(--hm-accent); }
+.hm-cal-grid [data-change] { color: var(--cal-gold); background: color-mix(in srgb, var(--hm-gold) 14%, transparent); }
+.hm-cal-grid button:not(:disabled):hover, .hm-cal-list button:hover { background-color: var(--hm-accent-soft); }
+.hm-cal-grid button[aria-pressed="true"], .hm-cal-grid button[aria-pressed="true"]:hover {
+  color: white;
+  background: #146ba7;
+}
+.dark .hm-cal-grid button[aria-pressed="true"] { background: #165d90; }
+.hm-cal-marks { position: absolute; inset: auto 0 4px; justify-content: center; gap: 3px; }
+.hm-trace-calendar i { display: inline-block; flex: none; width: 6px; height: 6px; background: var(--hm-accent); border-radius: 50%; }
+.hm-cal-grid i { width: 4px; height: 4px; }
+.hm-cal-grid [aria-pressed="true"] i[data-kind="sample"] { background: white; }
+.hm-trace-calendar i[data-kind="change"] { background: #ed990e; width: 6px; height: 6px; border-radius: 1.5px; transform: rotate(45deg); }
+.hm-trace-calendar i[data-kind="issue"] { background: #ec5269; }
+.hm-cal-legend { margin-top: 10px; justify-content: space-evenly; }
+.hm-cal-agenda { min-width: 0; border-left: 1px solid var(--hm-border); display: flex; flex-direction: column; padding: 6px 8px 8px; }
+.hm-cal-subhead { justify-content: space-between; padding: 3px 6px 6px; }
+.hm-cal-filter { padding: 3px 9px; font-size: 11px; color: var(--cal-gold); background: color-mix(in srgb, var(--hm-gold) 13%, transparent); border-radius: 10px; }
+.hm-cal-filter[aria-pressed="true"] { color: var(--hm-accent); background: var(--hm-accent-soft); }
+.hm-cal-filter:disabled { background: transparent; color: var(--hm-muted); }
+.hm-cal-list { flex: 1 0 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.hm-cal-list p { text-align: center; margin-block: 38px; color: var(--hm-muted); }
+.hm-cal-list button {
+  display: grid;
+  text-align: left;
+  width: 100%;
+  padding: 9px;
+  gap: 4px;
+  font-size: 11px;
+  border-radius: 9px;
+  color: var(--hm-muted);
+}
+.hm-cal-list button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hm-accent) 38%, transparent);
+  background: var(--hm-accent-soft);
+}
+.hm-cal-line time { color: var(--hm-text); font-weight: 600; font-size: 12px; }
+.hm-cal-line b { color: var(--hm-accent); font-size: 10px; }
+.hm-cal-line span { margin-left: auto; text-align: right; }
+.hm-cal-path, .hm-trace-diff span, .hm-trace-diff strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; min-width: 0; }
+.hm-cal-path, .hm-cal-issue, .hm-cal-list .hm-trace-diff { padding-left: 12px; }
+.hm-trace-diff { color: var(--hm-muted); gap: 5px; }
+.hm-trace-diff svg, .hm-trace-diff b { flex: none; }
+.hm-trace-diff strong { color: var(--hm-gold-text); }
+.hm-cal-issue { color: var(--hm-error); }
+@container history (width < 560px) {
+  .hm-cal-content { grid-template-columns: 1fr; }
+  .hm-cal-dates { padding: 8px 10px; }
+  .hm-cal-legend { margin-top: 6px; }
+  .hm-cal-agenda { border: 0; border-top: 1px solid var(--hm-border); }
+  .hm-cal-list { flex: 0 1 auto; max-height: 165px; }
+  .hm-cal-count { display: none; }
+  .hm-cal-grid button { height: 32px; }
+}
+@container history (width < 350px) {
+  .hm-cal-top { padding-inline: 2px; gap: 1px; }
+  .hm-cal-month { font-size: 12px; }
+  .hm-cal-line { gap: 4px; }
+  .hm-cal-line b, .hm-cal-line svg { display: none; }
+}

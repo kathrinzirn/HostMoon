@@ -18,24 +18,28 @@ type GlobalTraceQuery struct {
 	TargetHostID string `json:"target_host_id"`
 	Family       string `json:"family"`
 	Limit        int    `json:"limit,omitempty"`
+	Cursor       string `json:"cursor,omitempty"`
 }
 
 type GlobalTraceHistory struct {
-	Protocol      string                   `json:"protocol"`              // 下一轮配置。历史条目保留采集时的实际协议和目标端口。
-	SourcePort    int                      `json:"source_port,omitempty"` // 指向观测源的目标端口（回程）
-	TargetPort    int                      `json:"target_port,omitempty"` // 指向对端的目标端口（去程）
-	Source        GlobalTraceNode          `json:"source"`
-	Target        GlobalTraceNode          `json:"target"`
-	Selected      bool                     `json:"selected"`
-	Scheduled     bool                     `json:"scheduled"`
-	IntervalHours int                      `json:"interval_hours"`
-	CanConfigure  bool                     `json:"can_configure"`
-	CanRun        bool                     `json:"can_run"`
-	Reason        string                   `json:"reason,omitempty"`
-	Warning       string                   `json:"warning,omitempty"`
-	Running       bool                     `json:"running"`
-	LastError     string                   `json:"last_error,omitempty"`
-	Items         []model.GlobalTraceRound `json:"items"`
+	Protocol        string                   `json:"protocol"`              // 下一轮配置。历史条目保留采集时的实际协议和目标端口。
+	SourcePort      int                      `json:"source_port,omitempty"` // 指向观测源的目标端口（回程）
+	TargetPort      int                      `json:"target_port,omitempty"` // 指向对端的目标端口（去程）
+	Source          GlobalTraceNode          `json:"source"`
+	Target          GlobalTraceNode          `json:"target"`
+	Selected        bool                     `json:"selected"`
+	Scheduled       bool                     `json:"scheduled"`
+	IntervalHours   int                      `json:"interval_hours"`
+	CanConfigure    bool                     `json:"can_configure"`
+	CanRun          bool                     `json:"can_run"`
+	CanEditGeo      bool                     `json:"can_edit_geo"`
+	Reason          string                   `json:"reason,omitempty"`
+	Warning         string                   `json:"warning,omitempty"`
+	Running         bool                     `json:"running"`
+	LastError       string                   `json:"last_error,omitempty"`
+	Items           []model.GlobalTraceRound `json:"items"`
+	NextCursor      string                   `json:"next_cursor,omitempty"`
+	HistoryRevision string                   `json:"history_revision,omitempty"`
 }
 
 type globalTraceJob struct {
@@ -130,6 +134,7 @@ func (s *Service) GetGlobalTraceHistory(ctx context.Context, caller Caller, req 
 	out.Scheduled = cfg.Enabled && out.Selected
 	out.IntervalHours = cfg.IntervalHours
 	out.CanConfigure = s.AuthorizeGlobal(caller, model.ScopeAdminFull) == nil
+	out.CanEditGeo = s.AuthorizeGlobal(caller, model.ScopeOpsStandard) == nil
 	out.Source = s.globalTraceNode(ctx, a)
 	out.Target = s.globalTraceNode(ctx, b)
 	s.useTraceEgress(&out.Source, a, cfg.PublicEgressA)
@@ -162,7 +167,9 @@ func (s *Service) GetGlobalTraceHistory(ctx context.Context, caller Caller, req 
 	_, out.Running = s.globalTraces.running[l]
 	out.LastError = s.globalTraces.failures[l]
 	s.globalTraces.mu.Unlock()
-	out.Items, err = s.Meta.ListGlobalTraces(source, target, l.Family, req.Limit)
+	// 在读取记录和标定之前取版本，避免并发清理后给旧数据标上新版本。
+	out.HistoryRevision = s.Meta.GlobalTraceHistoryRevision()
+	out.Items, out.NextCursor, err = s.Meta.ListGlobalTracePage(source, target, l.Family, req.Limit, req.Cursor)
 	if err != nil {
 		return out, err
 	}
@@ -182,6 +189,9 @@ func (s *Service) RunGlobalTrace(caller Caller, req GlobalTraceQuery) (map[strin
 	link, err := s.authorizeGlobalTrace(caller, model.ScopeOpsStandard, req)
 	if err != nil {
 		return nil, err
+	}
+	if req.Cursor != "" {
+		return nil, fmt.Errorf("%w: 路由历史游标不能用于手动追踪", ErrBadRequest)
 	}
 	err = s.startGlobalTrace(context.Background(), link, time.Time{})
 	if err != nil {

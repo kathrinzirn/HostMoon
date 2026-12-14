@@ -10,7 +10,6 @@
   "web/src/components/PublicGlobalTLSChart.tsx",
   "web/src/components/Relay*.tsx",
   "web/src/components/SmokePingChart.tsx",
-  "web/src/components/TraceRouteDrawer.tsx",
   "web/src/components/ViewportGlobeFrame.tsx",
   "web/src/components/WorldGeoMap.tsx",
   "web/src/components/network/",

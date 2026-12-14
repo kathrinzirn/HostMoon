@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch, invalidateApiCache, REVALIDATE } from '../api';
 import { alignRelativeTimeWindow, resolveTimeRange, type ResolvedTimeRange, type TimeRangeValue } from '../components/TimeRangePicker';
 import type { ProbeSchedule } from '../components/network/ProbeSchedule';
-import type { NetTraceRecordItem } from '../components/TraceRouteDrawer';
+import type { NetTraceRecordItem } from '../utils/networkTraceHistory';
 import type { BackboneTopologyData } from '../components/WorldGeoMap';
 import { useQueuedRefresh } from './useQueuedRefresh';
 import { useVisibilityRefresh } from './useVisibilityRefresh';

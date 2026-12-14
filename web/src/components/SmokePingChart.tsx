@@ -464,7 +464,7 @@ export interface SmokePingLineItem {
   routeTier?: string;
   /** 路由详情 tooltip */
   routeDetail?: string;
-  /** 可选点击回调（管理端点击图表头部路由胶囊可直接打开逐跳追踪抽屉） */
+  /** 可选点击回调（管理端点击图表头部路由胶囊可直接打开逐跳追踪面板） */
   onOpenRouteTrace?: () => void;
   /** 是否处于跨源临时固定状态（国内四网） */
   pinned?: boolean;

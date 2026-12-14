@@ -1587,6 +1587,14 @@ func (s *MetaStore) DeleteHost(hostID string) error {
 	if _, err := tx.Exec(`DELETE FROM net_probe_targets WHERE source_host_id = ? OR target_host_id = ?`, hostID, hostID); err != nil {
 		return err
 	}
+	// hm:if network
+	// 全球历史由外键级联删除，在同一事务中先确定需要失效的历史类型。
+	var hasChinaTraces, hasGlobalTraces bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM net_traces WHERE source_host_id=?1),
+		EXISTS(SELECT 1 FROM global_trace_history WHERE a=?1 OR b=?1)`, hostID).Scan(&hasChinaTraces, &hasGlobalTraces); err != nil {
+		return err
+	}
+	// hm:end
 	// 旧库中的路由历史没有外键。即使当前构建未启用网络模块，显式删除主机
 	// 也必须清理已有历史，以免切回带网络的版本后残留已删除主机的数据。
 	for _, table := range []string{"net_traces", "net_traces_latest"} {
@@ -1614,6 +1622,12 @@ func (s *MetaStore) DeleteHost(hostID string) error {
 	}
 	// hm:if network
 	s.traceGen.Add(1)
+	if hasChinaTraces {
+		s.traceHistoryRevision.Store(rand.Text())
+	}
+	if hasGlobalTraces {
+		s.globalHistoryRevision.Store(rand.Text())
+	}
 	// hm:end
 	s.invalidateHostsCache()
 	s.invalidateNetProbeTargetsCache()

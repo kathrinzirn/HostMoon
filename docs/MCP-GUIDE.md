@@ -84,9 +84,17 @@
 3. 用 `set_global_settings` 提交 `global_config`，包括当前 `revision`、定时开关 `enabled`、间隔 `interval_hours`（1–168）和完整的 `links` 数组。每项只需主机 ID `a`、`b` 和 `family`（`ipv4` 或 `ipv6`）。`enabled=false` 和 `links=[]` 可清空选择。版本冲突时重新读取。可同时指定 `global_config.public_egress_host_ids` 作为开启反向公网出口追踪的完整 NAT 节点名单，省略保留，`[]` 全关。可单独开启出口选项，保持已有链路和定时策略不变。
    - 每条链路可选 `protocol`（`tcp`、`udp`、`icmp`），去回程共用。`a_port` 指向 A（B → A），`b_port` 指向 B（A → B）。取值 1–65535 或 0（跟随 Agent），ICMP 保留设置但不发送端口。
    - 仅提交 `a`、`b`、`family` 时保留原设置，新链路默认 TCP 和自动端口。提供任一选项时整体替换，缺省协议为 TCP，缺省端口为自动。例如 `{"a":"host_a","b":"host_b","family":"ipv4","protocol":"udp","a_port":33434,"b_port":33435}`。同一链路的镜像设置冲突会被拒绝。
-4. 对已选链路，用 `run` 同时指定 `source_host_id`、`target_host_id`、`family`。调用方须有两端的运维权限。收到 `accepted` 后，以相同参数调用 `history` 查询 `running` 和 `items`，默认 30 轮，`limit` 最多 100。每轮按所选源返回 `forward` 和 `reverse`。四网查询和采集沿用 `iata`、`isp`，不要与 `target_host_id` 混用。 顶层 `protocol`、`source_port`、`target_port` 表示当前设置。`items` 各方向的 `protocol`、`target_port` 表示当轮实际使用值，ICMP 不含端口。游客只看到协议与脱敏路径。
+4. 对已选链路，用 `run` 同时指定 `source_host_id`、`target_host_id`、`family`。调用方须有两端的运维权限。收到 `accepted` 后，以相同参数调用 `history` 查询 `running` 和 `items`。每轮按所选源返回 `forward` 和 `reverse`。四网查询和采集沿用 `iata`、`isp`，不要与 `target_host_id` 混用。顶层 `protocol`、`source_port`、`target_port` 表示当前设置。`items` 各方向的 `protocol`、`target_port` 表示当轮实际使用值，ICMP 不含端口。游客只看到协议与脱敏路径。
 5. 目的节点的 `ipv4.use_public_egress` 表示已开启该选项，`egress_port` 是追踪端口。`egress_source` 为 `control`（IPv4 控制连接）或 `probe`（独立 IPv4 mTLS 回连）。`egress` 未知时，采集阶段再观测。IPv6 和普通互测不受影响。管理端和游客端历史的 `used_public_egress` 表示该方向实测目标是公网出口，不能据此判断内网主机可达。游客响应不含原始地址、端口和出口设置。
 6. 全局管理员通过 `system_settings_manage` 的 `get_public_portal` 读取版本，再用 `set_public_portal` 提交 `payload.projection_version` 与 `show_china_traces`、`show_global_traces` 中需要更新的字段。开关默认关闭。游客查询通过 `public_portal_query` 的 `network` 取得 `trace_enabled`，再用 `network_traces` 和 `source_public_id`、`public_target_id` 读取最多 20 轮只读历史。IPv4 仅保留前两段，IPv6 仅保留前 32 位，主机名及内网地址隐藏。
+
+**查询路由历史**时，用 `network_trace_manage` 的 `history` 读取 MTR 逐跳数据。全球网络需指定 `source_host_id`、`target_host_id` 和 `family`，每页都校验双端读取权限。中国四网指定 `source_host_id`、`iata`、`isp` 和 `family`，例如 `{"action":"history","source_host_id":"host_a","iata":"PEK","isp":"联通","family":"ipv4","limit":100}`。四网混合查询仅返回可见源的近期记录，不提供翻页。
+
+单条线路按采集时间从新到旧返回，每页 `limit` 默认 30，最多 100。首屏省略 `cursor`，查询更早记录时保持线路参数不变，将上页 `next_cursor` 原样传给 `cursor`，直到响应不再包含 `next_cursor`。按 `collected_at` 汇总每日变化时，用全球轮次的 `history_id` 或四网轮次的 `id` 区分同一时刻的多条记录。四网单线的 `can_run` 表示调用方有手动追踪权限，全球的 `can_run` 还取决于当前链路状态。两类历史的 `can_edit_geo` 表示是否可以编辑跳点 IP 地理标定，只有不受主机和标签限制的运维或管理员拥有此权限。游客始终只能读取最近 20 轮脱敏记录，不返回轮次 ID、游标或缓存版本。
+
+缓存单条线路的旧页时，比较各次响应的 `history_revision`。清理历史、删除有记录的主机、更改地理标定或服务重启后，该值可能变化。此时从第一页重新读取，避免拼接不同版本。普通采集只增加新轮次，不改变此值。
+
+四网单线 `run` 返回已写入历史的 `record`，用 `record.success` 和 `record.error` 判断追踪结果。节点缺少所选协议栈等导致未生成历史记录时，调用直接返回错误并记入失败审计。
 
 <!-- hm:end -->
 ### 指标、存储与备份

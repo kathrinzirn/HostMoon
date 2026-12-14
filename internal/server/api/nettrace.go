@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"hostmoon/internal/server/domain"
 	"hostmoon/internal/server/nettrace"
+	"hostmoon/internal/server/storage"
 	"hostmoon/pkg/geo"
 	"hostmoon/pkg/model"
 )
@@ -139,65 +141,34 @@ func (s *Servers) handleNetTraces(w http.ResponseWriter, r *http.Request, caller
 	})
 }
 
+// URL.Query 会丢弃编码错误的参数，不能把损坏的游标误当作首屏。
+func traceHistoryParams(w http.ResponseWriter, r *http.Request) url.Values {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q["cursor"]) > 1 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "路由历史查询参数编码错误或游标重复"})
+		return nil
+	}
+	return q
+}
+
 // handleNetTraceHistory 查询某源节点到指定城市/运营商/协议族的路由留存历史（含逐跳详情）。
-// GET /api/v1/network/traces/history?source_host_id=&iata=&isp=&family=&limit=30
+// GET /api/v1/network/traces/history?source_host_id=&iata=&isp=&family=&limit=30&cursor=
 func (s *Servers) handleNetTraceHistory(w http.ResponseWriter, r *http.Request, caller domain.Caller) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	sourceID := strings.TrimSpace(r.URL.Query().Get("source_host_id"))
-	if sourceID != "" {
-		if err := s.svc.Authorize(caller, model.ScopeReadOnly, sourceID); err != nil {
-			writeResult(w, nil, err)
-			return
-		}
-	} else if err := s.svc.Authorize(caller, model.ScopeReadOnly); err != nil {
-		writeResult(w, nil, err)
+	w.Header().Set("Cache-Control", "no-store")
+	q := traceHistoryParams(w, r)
+	if q == nil {
 		return
 	}
-
-	iata := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("iata")))
-	isp := strings.TrimSpace(r.URL.Query().Get("isp"))
-	family := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("family")))
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
-
-	items, err := s.svc.Meta.ListNetTraceHistory(sourceID, iata, isp, family, limit)
-	if err != nil {
-		writeResult(w, nil, err)
-		return
-	}
-	geoOverrides, _ := s.svc.Meta.GetIPGeoOverrideMap()
-	hosts, _ := s.svc.Meta.ListHosts()
-	hostMap := make(map[string]model.Host, len(hosts))
-	for _, h := range hosts {
-		hostMap[h.ID] = h
-	}
-	out := make([]model.NetTraceRecord, 0, len(items))
-	for _, it := range items {
-		h, ok := hostMap[it.SourceHostID]
-		if !ok {
-			if caller.IsHostScoped() {
-				continue
-			}
-		} else {
-			if caller.IsHostScoped() && !caller.CanAccessHost(h) {
-				continue
-			}
-			it.SourceHostName = h.Name
-		}
-		if len(it.Hops) > 0 && len(geoOverrides) > 0 {
-			it.Hops = model.ApplyIPGeoOverrides(it.Hops, geoOverrides)
-		}
-		if ok && it.Success && len(it.Hops) > 0 {
-			it.Waypoints = model.ExtractTraceWaypoints(h.Lat, h.Lon, it.IATA, it.Hops)
-		}
-		out = append(out, it)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	view, err := s.svc.GetNetTraceHistory(caller, storage.NetTraceHistoryQuery{
+		SourceHostID: q.Get("source_host_id"), IATA: q.Get("iata"), ISP: q.Get("isp"),
+		Family: q.Get("family"), Limit: limit, Cursor: q.Get("cursor"),
+	})
+	writeResult(w, view, err)
 }
 
 // handleNetTraceRun 手动触发单线或全量四网 NextTrace 路由追踪。
@@ -227,12 +198,11 @@ func (s *Servers) handleNetTraceRun(w http.ResponseWriter, r *http.Request, call
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "source_host_id 不能为空"})
 		return
 	}
-	if err := s.svc.Authorize(caller, model.ScopeOpsStandard, req.SourceHostID); err != nil {
-		writeResult(w, nil, err)
-		return
-	}
-
 	if req.All || (strings.TrimSpace(req.IATA) == "" && strings.TrimSpace(req.ISP) == "") {
+		if err := s.svc.Authorize(caller, model.ScopeOpsStandard, req.SourceHostID); err != nil {
+			writeResult(w, nil, err)
+			return
+		}
 		st, err := s.svc.Traces.StartHostTraceAsync(req.SourceHostID)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -246,25 +216,8 @@ func (s *Servers) handleNetTraceRun(w http.ResponseWriter, r *http.Request, call
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
-	rec, err := s.svc.Traces.TraceSingle(ctx, req.SourceHostID, req.IATA, req.ISP, req.Family)
-	if err != nil && rec == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if rec != nil && len(rec.Hops) > 0 {
-		if geoOverrides, gErr := s.svc.Meta.GetIPGeoOverrideMap(); gErr == nil && len(geoOverrides) > 0 {
-			rec.Hops = model.ApplyIPGeoOverrides(rec.Hops, geoOverrides)
-		}
-		if h, hErr := s.svc.Meta.GetHost(req.SourceHostID); hErr == nil && h != nil && rec.Success {
-			rec.Waypoints = model.ExtractTraceWaypoints(h.Lat, h.Lon, rec.IATA, rec.Hops)
-		}
-	}
-	s.svc.Meta.WriteAudit(caller.Actor, caller.SourceIP, "nettrace.run_single", req.SourceHostID, req.IATA+"/"+req.ISP+"/"+req.Family, "ok")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"record": rec,
-	})
+	result, err := s.svc.RunSingleNetTrace(r.Context(), caller, req.SourceHostID, req.IATA, req.ISP, req.Family)
+	writeResult(w, result, err)
 }
 
 // handleNetTraceSetting 读取与更新平台级中国四网路由追踪采集频率策略。
@@ -555,9 +508,13 @@ func (s *Servers) handleGlobalTraces(w http.ResponseWriter, r *http.Request, cal
 	var req domain.GlobalTraceQuery
 	switch r.Method {
 	case http.MethodGet:
-		q := r.URL.Query()
+		q := traceHistoryParams(w, r)
+		if q == nil {
+			return
+		}
 		req.SourceHostID, req.TargetHostID, req.Family = q.Get("source_host_id"), q.Get("target_host_id"), q.Get("family")
 		req.Limit, _ = strconv.Atoi(q.Get("limit"))
+		req.Cursor = q.Get("cursor")
 		view, err := s.svc.GetGlobalTraceHistory(r.Context(), caller, req)
 		writeResult(w, view, err)
 	case http.MethodPost:

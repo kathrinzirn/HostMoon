@@ -6,12 +6,14 @@ interface LinkDetailTabsProps {
   view: LinkDetailView;
   chart: 'trend' | 'histogram';
   hasTrace: boolean;
-  hasBandwidth: boolean;
+  hasBandwidth?: boolean;
+  hasHistogram?: boolean;
+  singleDirection?: boolean;
   onViewChange: (view: LinkDetailView) => void;
   onChartChange: (chart: 'trend' | 'histogram') => void;
 }
 
-export function LinkDetailTabs({ view, chart, hasTrace, hasBandwidth, onViewChange, onChartChange }: LinkDetailTabsProps) {
+export function LinkDetailTabs({ view, chart, hasTrace, hasBandwidth, singleDirection, hasHistogram = true, onViewChange, onChartChange }: LinkDetailTabsProps) {
   return (
     <SegmentedControl
       size="xs"
@@ -26,8 +28,8 @@ export function LinkDetailTabs({ view, chart, hasTrace, hasBandwidth, onViewChan
       }}
       options={[
         { value: 'trend', label: '延迟与丢包' },
-        { value: 'histogram', label: '直方图' },
-        ...(hasTrace ? [{ value: 'trace' as const, label: '双向路由' }] : []),
+        ...(hasHistogram ? [{ value: 'histogram' as const, label: '直方图' }] : []),
+        ...(hasTrace ? [{ value: 'trace' as const, label: singleDirection ? '路由追踪' : '双向路由' }] : []),
         ...(hasBandwidth ? [{ value: 'bandwidth' as const, label: '带宽测量' }] : []),
       ]}
     />

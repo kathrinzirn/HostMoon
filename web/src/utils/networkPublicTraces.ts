@@ -2,6 +2,7 @@ import type { PublicGlobalTargetItem } from '../components/PublicGlobalTLSChart'
 import { publicChinaTargets, type PublicChinaCell } from './chinaPublicTargets.ts';
 import { buildPublicGlobalTargetKey } from './networkLabels.ts';
 import type { TraceFamilyIndex } from './networkObservation';
+import type { ChinaTraceTarget } from './networkTraceHistory';
 
 interface PublicTraceSource {
   source_public_id: string;
@@ -41,6 +42,7 @@ export interface PublicTraceLink {
   targetName: string;
   family: 'ipv4' | 'ipv6';
   publicPeerId?: string;
+  china?: ChinaTraceTarget;
 }
 
 export function makePublicPinKey(sourcePublicId: string, lineKey: string): string {
@@ -98,7 +100,7 @@ export function disableUnavailablePublicTrace(cache: PublicTraceCache, tab: stri
   return { ...cache, [id]: { ...snapshot, [field]: next } };
 }
 
-// 抽屉只保留选中的键。每次刷新都用最新公开目录与目标快照重建入口，固定曲线不保留旧权限。
+// 面板只保留选中的键。每次刷新都用最新公开目录与目标快照重建入口，固定曲线不保留旧权限。
 export function publicTraceLinks({
   tab, config, sources, selectedSourceId, globalTargets, chinaCells, pins, cache,
 }: PublicTraceInputs) {
@@ -146,10 +148,15 @@ export function publicTraceLinks({
       }
       for (const cell of cells) {
         const key = makePublicPinKey(id, cell.key);
-        if (!cell.trace_enabled || (id !== selectedSourceId && !pinned.has(key))) continue;
+        if (!cell.trace_enabled || !publicPeer.test(id) || !publicTarget.test(cell.public_target_id) ||
+            (id !== selectedSourceId && !pinned.has(key))) continue;
         links.set(key, {
           publicSourceId: id, publicTargetId: cell.public_target_id, family: cell.family,
           sourceName: source.source_alias || '观测源', targetName: cell.city + cell.isp,
+          china: {
+            sourceHostId: id, sourceHostName: source.source_alias || '观测源', lineKey: key,
+            iata: cell.iata, isp: cell.isp, cityLabel: cell.city, family: cell.family, protocol: cell.protocol,
+          },
         });
       }
     }

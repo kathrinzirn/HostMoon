@@ -6,7 +6,9 @@ import { Switch } from '../components/ui/GlassControls';
 import { recordedFamilies } from '../utils/networkObservation';
 import type { GlobalTraceFamily } from '../utils/networkGlobalTrace';
 import { disableUnavailablePublicTrace, makePublicPinKey, publicTraceLinks, publicHistoryIndex, publicObservationTargets, publicRouteKey } from '../utils/networkPublicTraces';
-import { PublicTraceButton } from '../components/network/PublicTraceButton';
+import { LinkDetailTabs } from '../components/network/LinkDetailTabs';
+import { ChinaLinkPanel } from '../components/network/ChinaLinkPanel';
+import { chinaTraceFamilies, type ChinaTraceTarget, type TraceCursor } from '../utils/networkTraceHistory';
 import type { ChinaRouteRecord } from '../utils/chinaRouteSelection';
 import { GlobePlaybackButton } from '../components/GlobePlaybackButton';
 import { GlobalMapToolbar, GlobeToolbar } from '../components/GlobeToolbar';
@@ -33,8 +35,7 @@ import type { ChinaReturnISP, ChinaReturnRouteItem, ChinaReturnSource } from '..
 import type { SmokePingLineItem } from '../components/SmokePingChart';
 import {
   ChinaISPStage,
-  ChinaISPTrendExpandButton,
-  ChinaISPTrendExportButton,
+  type ChinaISPStageTrendPanelContext,
   type ChinaISPStageGlobeLayout,
   type ChinaISPStageTrendPanelProp,
 } from '../components/ChinaISPStage';
@@ -87,8 +88,8 @@ const loadChinaISPOverlayChart = () =>
   import('../components/ChinaISPOverlayChart').then((m) => ({ default: m.ChinaISPOverlayChart }));
 const loadPublicGlobalTLSChart = () =>
   import('../components/PublicGlobalTLSChart').then((m) => ({ default: m.PublicGlobalTLSChart }));
-const loadRouteHistoryDrawer = () =>
-  import('../components/network/RouteHistoryDrawer').then(m => ({ default: m.RouteHistoryDrawer }));
+const loadRouteHistoryPanel = () =>
+  import('../components/network/RouteHistoryPanel').then(m => ({ default: m.RouteHistoryPanel }));
 
 import { PublicHostList, publicHostRow } from './PublicHostList';
 import type { OverviewInput, PublicOverview } from './PublicPortal';
@@ -107,34 +108,6 @@ interface PublicPinnedLine extends PublicSelectedLine {
   route_tier?: string;
   route_detail?: string;
 }
-
-const PublicCardHeader: React.FC<{
-  icon: React.ReactNode;
-  title: React.ReactNode;
-  as?: 'h2' | 'h3';
-  meta?: React.ReactNode;
-  actions?: React.ReactNode;
-}> = ({ icon, title, as = 'h2', meta, actions }) => {
-  const Heading = as;
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5 min-h-[28px]">
-      <div className="flex flex-wrap items-center gap-2 min-w-0">
-        <span className="inline-flex items-center justify-center text-hm-accent shrink-0 [&_svg]:size-4">
-          {icon}
-        </span>
-        <Heading className="text-sm font-semibold tracking-tight text-[var(--hm-text)] truncate">
-          {title}
-        </Heading>
-        {meta}
-      </div>
-      {actions && (
-        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 mobile:w-full shrink-0">
-          {actions}
-        </div>
-      )}
-    </div>
-  );
-};
 
 function hasCurrentPublicChinaTargets(source: any): boolean {
   if (source.allow_china_isp !== true || source.has_china_isp === false) return false;
@@ -185,6 +158,7 @@ interface PublicChinaIspSectionProps {
   splitActive?: boolean;
   /** 趋势面板展开时建议同步聚焦的运营商（伴随自动暂停轮播；用户仍可手动重新开启） */
   preferredFocusIsp?: ChinaReturnISP | null;
+  tracingIsp?: ChinaReturnISP;
   /** 鼠标悬停延迟趋势图表时透传的高亮路径 */
   externalHoveredRoute?: ChinaISPMatrixHoverPos | null;
   /** 宽屏右侧滑入的完整延迟趋势面板 */
@@ -223,6 +197,7 @@ const PublicChinaIspSection: React.FC<PublicChinaIspSectionProps> = React.memo((
   desktopSourceDock,
   splitActive = false,
   preferredFocusIsp = null,
+  tracingIsp,
   externalHoveredRoute = null,
   splitTrendPanel,
   belowTrendPanel,
@@ -257,6 +232,12 @@ const PublicChinaIspSection: React.FC<PublicChinaIspSectionProps> = React.memo((
   const effectivePublicChinaIsp = displayIsps.includes(chinaActiveIsp) ? chinaActiveIsp :
     (displayIsps[0] ?? availablePublicChinaIsps[0] ?? '电信');
   useEffect(() => { setChinaActiveIsp('电信'); }, [selectedSourcePubId]);
+  useEffect(() => {
+    if (!tracingIsp) return;
+    setChinaAutoCycle(false);
+    setChinaActiveIsp(tracingIsp);
+    setChinaHoveredCell(null);
+  }, [tracingIsp, effectiveChinaFamily, selectedSourcePubId]);
   useEffect(() => {
     if (!tourRequest) return;
     setChinaActiveIsp('电信');
@@ -868,6 +849,9 @@ const PublicGlobalListView: React.FC<PublicGlobalListViewProps> = React.memo(({
 PublicGlobalListView.displayName = 'PublicGlobalListView';
 
 interface PublicGlobalNetworkSectionProps {
+  routePanel?: React.ReactNode;
+  onOpenRoute?: () => void;
+  closeTrace: () => void;
   endpoints: React.ReactNode;
   family: GlobalTraceFamily;
   onFamilyChange: (family: GlobalTraceFamily) => void;
@@ -968,6 +952,7 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
   onCompareGlobalGroup,
   chartOpen, onChartOpenChange, onInspectTarget, targetSourceId,
   endpoints, family, onFamilyChange, onInspectTrace, missingPeer, failed, onRetry,
+  routePanel, onOpenRoute, closeTrace,
   canShowChinaPoints, showChinaPoints, onToggleChinaPoints,
 }) => {
   const [soloRoute, setSoloRoute] = useState<string | null>(null);
@@ -1118,7 +1103,7 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
   ) : !targetSourceId ? '正在加载观测源…'
     : noTarget ? '当前观测源暂无公开的直连数据'
     : missingPeer ? '当前观测源没有到这个目标的公开线路，请选择其他目标。' : null;
-  const chart = chartOpen && hasGlobalNetwork && (message
+  const latency = chartOpen && hasGlobalNetwork && (message
     ? <div role="status" className="flex justify-center p-8 text-xs text-[var(--hm-muted)]">{message}</div> :
     <div onPointerDownCapture={onChartInteraction} onKeyDownCapture={onChartInteraction}>
       <RetryableLazy
@@ -1143,6 +1128,16 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
       />
     </div>
   );
+  const chart = (routePanel || onOpenRoute) && !message ? (
+    <div className="@container/link space-y-2">
+      <div className={routePanel ? 'hm-route-layout' : ''}>
+        <LinkDetailTabs view={routePanel ? 'trace' : 'latency'} chart="trend" hasTrace hasHistogram={false}
+          onViewChange={view => view === 'trace' ? onOpenRoute?.() : closeTrace()} onChartChange={() => {}} />
+        {routePanel}
+      </div>
+      {!routePanel && latency}
+    </div>
+  ) : latency;
   const viewSwitch = (
     <SegmentedControl
       size="xs"
@@ -1282,6 +1277,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   const netReqRef = useRef(0);
   const publicChinaTrendRef = useRef<HTMLDivElement | null>(null);
   const [publicChartOpen, setPublicChartOpen] = useState(false);
+  const [traceCursor, setTraceCursor] = useState<TraceCursor | null>(null);
   const [traceKey, setTraceKey] = useState('');
   const closeTrace = useCallback(() => setTraceKey(''), []);
 
@@ -1412,18 +1408,21 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   const pickSourceManually = useCallback((nextPubId: string) => {
     if (!nextPubId || !globalSourceIdSet.has(nextPubId)) return;
     // 交换两端只接受已发布的观测源。其他切源保留对端，等新投影确认后才绘制及读取时序。
-    if (publicChartOpen && globalPeer === nextPubId) setGlobalPeer(selectedSourcePubId);
-    else if (!publicChartOpen) setGlobalPeer('');
-    closeTrace();
+    const peer = !publicChartOpen ? '' : globalPeer === nextPubId ? selectedSourcePubId : globalPeer;
+    setGlobalPeer(peer);
+    // 只带走用户选择，不继承上一对的详情入口。新源必须自己发布了相应方向和地址族。
+    const family = (['ipv4', 'ipv6'] as const).find(f => traceKey === publicRouteKey(selectedSourcePubId, globalPeer, f));
+    setTraceKey(peer && family ? publicRouteKey(nextPubId, peer, family) : '');
     setSelectedSourcePubId(nextPubId);
     setFocusRegion('GLOBAL');
     setSelectedGlobalGeoId('');
     setSelectedGlobalFocusKeys(null);
     setSelectedGlobalFocusLabel('');
     setLockSourceNonce((n) => n + 1);
-  }, [globalSourceIdSet, publicChartOpen, globalPeer, selectedSourcePubId, closeTrace]);
+  }, [globalSourceIdSet, publicChartOpen, globalPeer, selectedSourcePubId, traceKey]);
 
   const resumeChinaTour = useCallback(() => {
+    setTraceKey('');
     setChinaSourceLocked(false);
     setSelectedLines([]);
     setChinaTrendDismissed(true);
@@ -1432,6 +1431,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   }, []);
   const lockChinaSource = useCallback((pubId: string) => {
     if (!chinaSourceIdSet.has(pubId)) return;
+    setTraceKey('');
     setChinaSourceLocked(true);
     if (pubId !== selectedSourcePubId) setSelectedLines([]);
     setSelectedSourcePubId(pubId);
@@ -1731,16 +1731,19 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   }, [showNetworkAlerts, activeChinaCells, effectiveChinaFamily]);
 
   const handleSwitchPublicChinaFamily = useCallback((next: 'ipv4' | 'ipv6') => {
+    setTraceKey('');
     setChinaFamily(next);
   }, []);
 
   const handleClearSelectedLines = useCallback(() => {
+    setTraceKey('');
     setSelectedLines([]);
     setChinaTrendDismissed(false);
     setChinaChartHoveredRoute(null);
   }, []);
 
   const handleClosePublicChinaTrend = useCallback(() => {
+    setTraceKey('');
     setSelectedLines([]);
     setChinaChartHoveredRoute(null);
     if (pinnedLinesRef.current.length > 0) {
@@ -1759,6 +1762,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
 
   const toggleChinaCell = useCallback(
     (cell: PublicChinaCell) => {
+      setTraceKey('');
       const key = cell.key;
       const pk = makePublicPinKey(activeSourcePubId, key);
       const isPinned = pinnedLinesRef.current.some((p) => p.pinKey === pk);
@@ -1811,6 +1815,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
 
       const curSrc = activeNet?.source_public_id || '';
       const pinSet = new Set(pinnedLines.map((p) => p.pinKey));
+      setTraceKey('');
       setChinaTrendDismissed(false);
       setSelectedLines((prev) => {
         if (!allowCompare) {
@@ -1875,13 +1880,33 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     chinaCells, pins: pinnedLines, cache: netCache,
   }), [tab, cfg, networkSources, failedSource, selectedSourcePubId, sortedGlobalTargets, chinaCells, pinnedLines, netCache]);
   const traceActions = useMemo(() => new Map(
-    Array.from(traceLinks.keys(), key => [key, () => setTraceKey(key)] as const)
-  ), [traceLinks]);
+    Array.from(traceLinks, ([key, link]) => [key, () => {
+      if (tab === 'china') {
+        setChinaSourceLocked(true);
+        setChinaTrendDismissed(false);
+        setChinaChartHoveredRoute(null);
+        if (link.publicSourceId === selectedSourcePubId) setChinaFamily(link.family);
+      }
+      setTraceKey(key);
+    }] as const)
+  ), [traceLinks, tab, selectedSourcePubId]);
   const traceIndex = useMemo(() => publicHistoryIndex(traceLinks, selectedSourcePubId), [traceLinks, selectedSourcePubId]);
   const activeTrace = traceLinks.get(traceKey);
+  const chinaTrace = tab === 'china' ? activeTrace : undefined;
+  const chinaTraceChoices = useMemo(() => {
+    const choices = new Map<string, ChinaTraceTarget>();
+    for (const [key, link] of traceLinks) if (link.china) choices.set(key, link.china);
+    return choices;
+  }, [traceLinks]);
+  const tracingCell = chinaTrace && chinaTrace.publicSourceId === selectedSourcePubId
+    ? chinaCells.find(cell => makePublicPinKey(selectedSourcePubId, cell.key) === traceKey) : undefined;
   useEffect(() => {
-    if (traceKey && !activeTrace) closeTrace();
-  }, [traceKey, activeTrace, closeTrace]);
+    if (!traceKey || activeTrace) return;
+    if (tab === 'global' && globalPeer && !activeNet && failedSource !== selectedSourcePubId &&
+        globalSourceIdSet.has(selectedSourcePubId) && cfg.show_global_traces && cfg.show_mesh_in_public) return;
+    closeTrace();
+  }, [traceKey, activeTrace, closeTrace, tab, globalPeer, activeNet, failedSource, selectedSourcePubId, globalSourceIdSet,
+    cfg.show_global_traces, cfg.show_mesh_in_public]);
 
   const fetchTargets = useMemo<PublicSeriesTarget[]>(() => {
     const list: PublicSeriesTarget[] = [];
@@ -2123,7 +2148,11 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     onOpenRouteTrace: line.onOpenRouteTrace,
     hidden: chinaChartMode === 'overlay' && hiddenChinaLines.has(line.key),
   })), [smokePingLines, chinaChartMode, hiddenChinaLines]);
-  const chinaAnalysisRoutes = useChinaRouteSelection(chinaChartRoutes, chinaCatalog);
+  const analysisLines = useMemo(() => chinaTrace ? [
+    ...chinaChartRoutes.map(line => ({ ...line, hidden: true })),
+    { key: traceKey, sourceHostId: chinaTrace.publicSourceId, onOpenRouteTrace: traceActions.get(traceKey) },
+  ] : chinaChartRoutes, [chinaTrace, traceKey, traceActions, chinaChartRoutes]);
+  const chinaAnalysisRoutes = useChinaRouteSelection(analysisLines, chinaCatalog);
 
   const publicGlobalSourcePicker = useMemo(() => {
     const hostByPubId = new Map<string, any>();
@@ -2218,6 +2247,9 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     if (!lines || !activeNetMatchesSource) return;
     const line = lines.find(t => t.public_target_id === preferredId)
       ?? lines.find(t => t.family === globalFamily) ?? lines[0];
+    const families = recordedFamilies(traceIndex, key);
+    const keep = activeTrace?.publicPeerId && (families.find(f => f === activeTrace.family) || families[0]);
+    setTraceKey(keep ? publicRouteKey(selectedSourcePubId, key, keep) : '');
     setGlobalPeer(key);
     setGlobalFamily(line.family === 'ipv6' ? 'ipv6' : 'ipv4');
     setFocusRegion('GLOBAL');
@@ -2227,13 +2259,14 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     setPublicChartOpen(true);
     setGlobalViewMode('globe');
     setLockSourceNonce(n => n + 1);
-  }, [observationTargets, activeNetMatchesSource, globalFamily]);
+  }, [observationTargets, activeNetMatchesSource, globalFamily, activeTrace, traceIndex, selectedSourcePubId]);
 
   const inspectPublicTarget = useCallback((point: GeoNodePoint) => {
     selectPeer(point.targetHostId || point.id, point.id);
   }, [selectPeer]);
 
   const clearGlobalGeoFocus = useCallback(() => {
+    setTraceKey('');
     setGlobalPeer('');
     setSelectedGlobalGeoId('');
     setSelectedGlobalFocusKeys(null);
@@ -2335,6 +2368,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
       if (matched.length === 0) return;
       const first = matched[0];
       const pid = first.public_target_id;
+      setTraceKey('');
       setGlobalPeer('');
       const keys = Array.from(new Set(matched.map(buildPublicGlobalTargetKey)));
       setSelectedGlobalGeoId(pid);
@@ -2353,6 +2387,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
       const matched = matchPublicGlobalGroupTargets(members, group);
       if (matched.length === 0) return;
       const keys = Array.from(new Set(matched.map(buildPublicGlobalTargetKey)));
+      setTraceKey('');
       setGlobalPeer('');
       setSelectedGlobalGeoId(matched[0].public_target_id);
       setLockSourceNonce(n => n + 1);
@@ -2381,10 +2416,42 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   );
   const effectiveGlobalViewMode: PublicGlobalViewMode = hasAnyGlobeCoord ? globalViewMode : 'list';
 
+  const globalTrace = tab === 'global' && activeTrace?.publicPeerId === globalPeer ? activeTrace : undefined;
+  const recorded = recordedFamilies(traceIndex, globalPeer);
+  const openCurrentRoute = recorded.length ? () => openPublicRoute(globalPeer,
+    recorded.includes(globalFamily) ? globalFamily : recorded[0]) : undefined;
+  // 只按当前授权的源、城市、运营商和协议切换。跨源固定时不借用当前源的同名线路。
+  const familyKeys = chinaTrace?.china ? chinaTraceFamilies(chinaTraceChoices, chinaTrace.china)
+    : new Map<GlobalTraceFamily, string>();
+  if (activeTrace) {
+    if (globalTrace) {
+      for (const f of recorded) familyKeys.set(f, publicRouteKey(selectedSourcePubId, globalPeer, f));
+    }
+    familyKeys.set(activeTrace.family, traceKey);
+  }
+  const routePanel = activeTrace && (
+    <RetryableLazy key={traceKey} loader={loadRouteHistoryPanel} errorLabel="逐跳路由加载失败" minHeight={160}
+      fallback={<LoadingPill label="正在加载逐跳路由…" />}
+      props={{
+        ...activeTrace, kind: 'public' as const, cursor: traceCursor, onCursorChange: setTraceCursor,
+        familyPicker: (
+          <SegmentedControl size="xs" mono aria-label="公开路由地址族" value={activeTrace.family}
+            options={(['ipv4','ipv6'] as const).filter(f => familyKeys.has(f)).map(f => ({
+              value: f, label: f === 'ipv4' ? 'IPv4' : 'IPv6',
+            }))}
+            onChange={f => traceActions.get(familyKeys.get(f) ?? '')?.()} />
+        ),
+        onUnavailable: () => {
+          closeTrace();
+          setNetCache(prev => disableUnavailablePublicTrace(prev, tab, activeTrace));
+          if (activeTrace.publicSourceId === selectedSourcePubId) void loadActiveNetwork(selectedSourcePubId);
+        },
+      }} />
+  );
   const publicEndpoints = (
     <ObservationBar picker={publicGlobalSourcePicker} targets={observationTargets} targetKey={globalPeer}
       history={traceIndex} loading={netLoading && !activeNetMatchesSource} failed={networkError}
-      onPick={selectPeer} onTrace={openPublicRoute} traceFamily={globalFamily} showingTrace={false} />
+      onPick={selectPeer} onTrace={openPublicRoute} traceFamily={globalTrace?.family || globalFamily} showingTrace={!!globalTrace} />
   );
   const tabs: PublicOverview['tabs'] = [];
   if (hasGlobalOverview) tabs.push({ value: 'global', label: '全球网络', icon: isMobile ? undefined : <Globe /> });
@@ -2414,7 +2481,9 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
               globalBackbonePreview={globalBackbonePreview}
               onPreviewModeChange={setGlobalBackbonePreview}
               onChartInteraction={holdGlobalChartView}
-              selectedGlobalGeoId={globalPeer ? activeLine?.public_target_id || '' : selectedGlobalGeoId}
+              selectedGlobalGeoId={globalTrace ? peerLines?.find(t => t.family === globalTrace.family)?.public_target_id || ''
+                : globalPeer ? activeLine?.public_target_id || '' : selectedGlobalGeoId}
+              routePanel={tab === 'global' && routePanel} onOpenRoute={openCurrentRoute} closeTrace={closeTrace}
               endpoints={publicEndpoints}
               family={globalFamily} onFamilyChange={setGlobalFamily} onInspectTrace={inspectPublicRoute}
               missingPeer={!!globalPeer && !peerLines}
@@ -2467,7 +2536,11 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
 
         {/* 2. 中国四网（桌面端全幅沉浸悬浮舞台：顶部悬浮控制与节点条、底部悬浮运营商矩阵、宽屏选中链路后地球缩放移至左侧并在右侧滑入完整趋势图；移动端保持竖排卡片） */}
         {tab === 'china' && hasChinaNetwork && (() => {
-          const chinaSplitActive = smokePingLines.length > 0 && !chinaTrendDismissed;
+          const chinaSplitActive = (!!chinaTrace || smokePingLines.length > 0) && !chinaTrendDismissed;
+          const backToChinaCharts = () => {
+            if (tracingCell && !smokePingLines.length) toggleChinaCell(tracingCell);
+            closeTrace();
+          };
           let preferredFocusIsp: ChinaReturnISP | null = null;
           for (let i = smokePingLines.length - 1; i >= 0; i--) {
             const it = smokePingLines[i];
@@ -2524,7 +2597,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
                   mono
                   aria-label="探测协议"
                   value={chinaProto}
-                  onChange={setChinaProto}
+                  onChange={v => { closeTrace(); setChinaProto(v); }}
                   options={[
                     { value: 'tcp', label: 'TCP', disabled: !chinaHasTCP && chinaHasICMP },
                     { value: 'icmp', label: 'ICMP', disabled: !chinaHasICMP && chinaHasTCP },
@@ -2610,8 +2683,6 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
                   ? `${publicChinaCrossSource.sourceCount} 节点 · ${smokePingLines.length} 条`
                   : `${smokePingLines.length} 条曲线`}
               </StatusPill>
-              <PublicTraceButton lines={chinaChartMode === 'overlay'
-                ? smokePingLines.filter(line => !hiddenChinaLines.has(line.key)) : smokePingLines} />
               {pinnedLines.length > 0 && (
                 <StatusPill tone="info" className="gap-1.5">
                   <Pin className="w-3 h-3 fill-current shrink-0" />
@@ -2652,18 +2723,8 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
             </>
           );
 
-          const trendActions = (showClose: boolean) => (
+          const trendActions = (
             <>
-              <SegmentedControl
-                size="xs"
-                aria-label="趋势显示模式"
-                value={chinaChartMode}
-                onChange={(v) => setChinaChartMode(v as 'smokeping' | 'overlay')}
-                options={[
-                  { value: 'smokeping', label: '烟雾分图' },
-                  { value: 'overlay', label: '叠加折线' },
-                ]}
-              />
               {customSeriesWindow && (
                 <GlassButton
                   size="sm"
@@ -2692,73 +2753,18 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
                   { value: '24', label: '24h' },
                 ]}
               />
-              {showClose && (
-                <button
-                  type="button"
-                  onClick={handleClosePublicChinaTrend}
-                  title="关闭链路质量分析"
-                  aria-label="关闭链路质量分析"
-                  className="size-7 rounded-full inline-flex items-center justify-center border border-black/[0.08] dark:border-white/[0.13] bg-black/[0.03] dark:bg-white/[0.07] text-[var(--hm-muted)] hover:text-[var(--hm-text)] hover:bg-black/[0.07] dark:hover:bg-white/[0.14] transition-colors cursor-pointer shrink-0"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
             </>
           );
-
-          const splitTrendPanel: ChinaISPStageTrendPanelProp = chinaSplitActive
-            ? (expandCtx) => (
-                <>
-                  <div className="relative shrink-0 px-4 py-3 border-b border-black/[0.07] dark:border-white/[0.10] bg-white/76 dark:bg-[#0b1220]/76 backdrop-blur-xl">
-                    {seriesLoading && <TopLoadingBar className="absolute top-0 inset-x-0" />}
-                    <PublicCardHeader
-                      as="h3"
-                      icon={<Activity />}
-                      title="链路质量分析"
-                      meta={trendMeta}
-                      actions={
-                        <>
-                          {trendActions(false)}
-                          <ChinaISPTrendExportButton
-                            title="链路质量分析"
-                          />
-                          <ChinaISPTrendExpandButton
-                            expanded={expandCtx.expanded}
-                            toggleExpanded={expandCtx.toggleExpanded}
-                          />
-                          <button
-                            type="button"
-                            onClick={handleClosePublicChinaTrend}
-                            title="关闭链路质量分析"
-                            aria-label="关闭链路质量分析"
-                            className="size-7 rounded-full inline-flex items-center justify-center border border-black/[0.08] dark:border-white/[0.13] bg-black/[0.03] dark:bg-white/[0.07] text-[var(--hm-muted)] hover:text-[var(--hm-text)] hover:bg-black/[0.07] dark:hover:bg-white/[0.14] transition-colors cursor-pointer shrink-0"
-                          >
-                            <X className="size-3.5" />
-                          </button>
-                        </>
-                      }
-                    />
-                  </div>
-                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3.5">
-                    {renderTrendBody()}
-                  </div>
-                </>
-              )
-            : undefined;
-
-          const belowTrendPanel = chinaSplitActive ? (
-            <div ref={publicChinaTrendRef} role="region" aria-label="链路质量分析面板" className="hm-card relative overflow-hidden p-4 md:p-5 space-y-3.5 scroll-mt-20">
-              {seriesLoading && <TopLoadingBar className="absolute top-0 inset-x-0" />}
-              <PublicCardHeader
-                as="h3"
-                icon={<Activity />}
-                title="链路质量分析"
-                meta={trendMeta}
-                actions={trendActions(true)}
-              />
+          const renderPanel = (split?: ChinaISPStageTrendPanelContext) => (
+            <ChinaLinkPanel split={split} stackedRef={publicChinaTrendRef} title="链路质量分析"
+              mode={chinaChartMode} onMode={setChinaChartMode} meta={trendMeta} actions={trendActions} lines={smokePingLines}
+              hidden={hiddenChinaLines}
+              trace={chinaTrace?.china && { current: chinaTrace.china, targets: chinaTraceChoices,
+                onSelect: key => traceActions.get(key)?.(), panel: routePanel }}
+              onClose={handleClosePublicChinaTrend} onBack={backToChinaCharts}>
               {renderTrendBody()}
-            </div>
-          ) : undefined;
+            </ChinaLinkPanel>
+          );
 
           return (
             <div className={isMobile ? 'space-y-4 min-w-0' : 'space-y-3 min-w-0'}>
@@ -2816,37 +2822,15 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
                   desktopTopRightSlot={desktopTopRightSlot}
                   desktopSourceDock={desktopSourceDock}
                   splitActive={chinaSplitActive}
-                  preferredFocusIsp={preferredFocusIsp}
+                  tracingIsp={tracingCell?.isp} preferredFocusIsp={tracingCell?.isp || preferredFocusIsp}
                   externalHoveredRoute={chinaSplitActive ? chinaChartHoveredRoute : null}
-                  splitTrendPanel={splitTrendPanel}
-                  belowTrendPanel={belowTrendPanel}
+                  splitTrendPanel={chinaSplitActive && renderPanel}
+                  belowTrendPanel={chinaSplitActive && renderPanel()}
                 />
               )}
             </div>
           );
         })()}
-        {activeTrace && (
-          <RetryableLazy
-            key={traceKey}
-            loader={loadRouteHistoryDrawer}
-            errorLabel="逐跳路由加载失败，请重试"
-            fallback={<LoadingPill label="正在加载逐跳路由…" />}
-            props={{
-              ...activeTrace, onClose: closeTrace,
-              families: recordedFamilies(traceIndex, activeTrace.publicPeerId),
-              onFamilyChange: (family: GlobalTraceFamily) => {
-                if (activeTrace.publicPeerId) openPublicRoute(activeTrace.publicPeerId, family);
-              },
-              onUnavailable: () => {
-                setNetCache(prev => disableUnavailablePublicTrace(prev, tab, activeTrace));
-                // 当前地址族被拒绝时，立即核对整个源的发布范围，避免另一族的旧入口等到下轮刷新。
-                if (tab === 'global' && selectedSourcePubId === activeTrace.publicSourceId) {
-                  void loadActiveNetwork(selectedSourcePubId);
-                }
-              },
-            }}
-          />
-        )}
       </>
     ),
   };
