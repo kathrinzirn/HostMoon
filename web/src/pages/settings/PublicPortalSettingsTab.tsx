@@ -162,7 +162,7 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
             ))}
           </div>
           <p className="text-[11px] leading-relaxed text-[var(--hm-muted)]">
-            默认关闭。只读展示已公开线路的逐跳记录。全球网络还需开启节点互测展示并选定追踪目标。服务端仅返回掩码后的公网 IP，隐藏私网地址和主机名。
+            路由只读，IP 已脱敏。全球网络需开启节点互测展示并选定链路。
           </p>
         </div>
         {/* hm:end */}

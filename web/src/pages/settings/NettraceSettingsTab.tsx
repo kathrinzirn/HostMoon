@@ -184,13 +184,6 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
   );
   const autoHost = autoResolved ? probeHosts.find((h) => h.id === autoResolved.id) : null;
   const selectedHost = defaultSourceHostId ? probeHosts.find((h) => h.id === defaultSourceHostId) : null;
-  const pillLabel = defaultSourceBusy
-    ? '保存中…'
-    : selectedHost
-      ? `${selectedHost.iata ? `${String(selectedHost.iata).toUpperCase()} · ` : ''}${selectedHost.name}`
-      : autoHost
-        ? `自动 · 优先 PEK（${String(autoHost.iata || '自动').toUpperCase()}）`
-        : '自动 · 优先 PEK';
 
   const readyCount = traceNodeStatuses.filter((x) => x.online && x.installed).length;
   const upgradeCount = traceNodeStatuses.filter((x) => x.online && !x.installed).length;
@@ -207,12 +200,10 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <Compass className="w-4 h-4 text-hm-accent shrink-0" />
               <h3 className="font-semibold text-sm tracking-tight text-[var(--hm-text)]">默认观测源</h3>
-              <StatusPill tone={selectedHost ? 'info' : 'neutral'} className="!text-[10.5px] max-w-[260px] truncate">
-                {pillLabel}
-              </StatusPill>
+              {defaultSourceBusy && <StatusPill tone="neutral">保存中…</StatusPill>}
             </div>
             <p className="text-[11.5px] text-[var(--hm-muted)] leading-relaxed">
-              管理端和游客端首次打开全球网络时使用此节点。自动选择时优先北京（PEK）。游客只能使用对外公开的观测节点。
+              自动优先北京（PEK），游客仅限公开节点。
             </p>
           </div>
           <div
@@ -232,9 +223,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
               options={[
                 {
                   value: '',
-                  label: autoHost
-                    ? `自动 · 优先 PEK（当前：${autoHost.name}）`
-                    : '自动 · 优先 PEK',
+                  label: autoHost ? `自动 · ${autoHost.name}` : '自动',
                 },
                 ...probeHosts.map((h) => ({
                   value: h.id,
@@ -255,12 +244,11 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
                 {anomalySensitivityBusy ? '同步中…' : sensitivityInfo.pill}
               </StatusPill>
             </div>
-            <p className="text-[11.5px] text-[var(--hm-muted)] leading-relaxed">
-              {sensitivityInfo.desc}
-            </p>
-            <div className="text-[10.5px] text-[var(--hm-muted)] font-mono leading-relaxed opacity-90">
-              {sensitivityInfo.metrics}
-            </div>
+            <details className="text-[11px] text-[var(--hm-muted)] leading-relaxed">
+              <summary className="cursor-pointer w-fit">查看阈值</summary>
+              <p>{sensitivityInfo.desc}</p>
+              <p className="font-mono">{sensitivityInfo.metrics}</p>
+            </details>
           </div>
           <div
             className={`shrink-0 self-start lg:self-center transition-opacity ${

@@ -131,7 +131,8 @@ export function globalTraceLocations(source: GlobalTraceNode | null | undefined,
   const origin = locationOf(source);
   const groups = new Map<string, { id: string; lat: number; lon: number; peers: GlobalTracePeer[] }>();
   let missing = 0;
-  for (const peer of peers) {
+  // 菜单会随可用性和当前对端重排。同城弧线固定按主机 ID 分配位置。
+  for (const peer of [...peers].sort((a, b) => a.node.id.localeCompare(b.node.id))) {
     const point = locationOf(peer.node);
     if (!point || point.id === origin?.id) {
       missing++;

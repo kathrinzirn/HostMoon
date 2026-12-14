@@ -76,8 +76,8 @@ export function traceEgressNotice(round: TraceRound | undefined, family: GlobalT
   ].filter(d => d.data?.used_public_egress);
   if (!directions.length) return '';
   const names = directions.map(d => d.name).join('和');
-  const result = directions.every(d => d.data?.status === 'reached') ? '响应来自公网出口' : '以公网出口为追踪目标';
-  return `${names}${result}，不能确认内网主机可达。`;
+  const result = directions.every(d => d.data?.status === 'reached') ? '响应来自公网出口' : '目标为公网出口';
+  return `${names}${result}，内网主机可达性未知。`;
 }
 
 // 同一 TTL 的多个 ASN 属于并列响应，不应串成连续跳点或按响应先后判为路径不同。
@@ -104,9 +104,9 @@ export function compareTraceRound(round: TraceRound) {
   const back = observedASPath(reverse).reverse();
   const delta = forward.final_rtt_ms > 0 && reverse.final_rtt_ms > 0
     ? reverse.final_rtt_ms - forward.final_rtt_ms : null;
-  if (!out.length || !back.length) return { delta, path: '暂无足够的 AS 信息' };
+  if (!out.length || !back.length) return { delta, path: 'AS 信息不足' };
   const i = out.findIndex((label, index) => label !== back[index]);
-  if (i === -1 && out.length === back.length) return { delta, path: '已识别的 AS 序列一致' };
+  if (i === -1 && out.length === back.length) return { delta, path: '可见 AS 序列一致' };
   const difference = i >= 0 && back[i] ? ` · ${out[i]} / ${back[i]}` : '';
-  return { delta, path: `已识别的 AS 序列有差异${difference}` };
+  return { delta, path: `可见 AS 序列不同${difference}` };
 }

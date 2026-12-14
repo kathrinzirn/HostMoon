@@ -40,30 +40,29 @@ function EndpointNote({ node, family }: { node?: GlobalTraceNode; family: Global
     return (
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
         <span className="font-semibold">{node.name}</span>
-        <span className="text-hm-accent">当前公网出口</span>
+        <span className="text-hm-accent" title="追踪至公网出口，无法确认内网主机是否可达">当前公网出口</span>
         <span className="font-mono">
-          {ep.egress || '采集时自动获取'}{ep.egress && ep.egress_port ? `:${ep.egress_port}` : ''}
+          {ep.egress || '采集时获取'}{ep.egress && ep.egress_port ? `:${ep.egress_port}` : ''}
         </span>
         {source && <span className="text-[var(--hm-muted)]">{source}</span>}
       </div>
     );
   }
   if (ep.native_ipv6) return (
-    <div className="text-[var(--hm-muted)] [overflow-wrap:anywhere]">
-      <strong>{node.name}</strong> · 原生 IPv6 入口与控制连接地址一致。实际可达性以终点响应为准。
+    <div className="text-[var(--hm-muted)] [overflow-wrap:anywhere]" title="入口与控制连接地址一致，可达性以终点响应为准">
+      <strong>{node.name}</strong> · 原生 IPv6
     </div>
   );
   if (!(ep.nat || ep.mismatch || ep.private)) return null;
   return (
-    <div className="space-y-1 [overflow-wrap:anywhere]">
-      <div className="font-medium text-hm-warn">
-        {node.name} · {ep.private ? '内网入口仅对能访问该内网的节点有效。跨网追踪请核对主机的映射地址和外网映射端口。' : ''}
-        {ep.mismatch ? '入口与出口 IP 不同，往返路径可能不同。' : ep.nat ? 'NAT 节点的入口与出口 IP 可能不同。' : ''}
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[var(--hm-muted)]">
-        <span>当前入口 <span className="font-mono">{ep.inbound || '不可用'}</span></span>
-        <span>控制端观测出口 <span className="font-mono">{ep.egress || '未知'}</span></span>
-      </div>
+    <div className="flex flex-wrap gap-x-2 gap-y-1 text-[var(--hm-muted)] [overflow-wrap:anywhere]">
+      <strong>{node.name}</strong>
+      {ep.nat && <span title="NAT 节点的入口与出口可能不同">NAT</span>}
+      {ep.mismatch && <span className="text-hm-warn">出入口 IP 不同</span>}
+      <span title={ep.private ? '跨网追踪请核对映射地址和端口' : undefined}>
+        {ep.private ? '当前内网入口' : '当前入口'} <span className="font-mono">{ep.inbound || '不可用'}</span>
+      </span>
+      <span title="控制端观测到的出口">出口 <span className="font-mono">{ep.egress || '未知'}</span></span>
     </div>
   );
 }
@@ -103,7 +102,7 @@ function Comparison({ round, visitor }: { round: TraceRound; visitor: boolean })
       {comparison && (
         <>
           {comparison.delta !== null && (
-            <span>RTT 差（回程 − 去程） {comparison.delta > 0 ? '+' : ''}{comparison.delta.toFixed(1)} ms</span>
+            <span title="回程 RTT 减去去程 RTT">RTT 差（回 − 去）{comparison.delta > 0 ? '+' : ''}{comparison.delta.toFixed(1)} ms</span>
           )}
           <span className="text-[var(--hm-muted)] [overflow-wrap:anywhere]" title="将回程按同一地理方向对齐后，仅比较可见 AS，缺失的跳点可能造成差异">
             {comparison.path}
@@ -129,7 +128,9 @@ function DirectionPanel({ data, label, from, to, visitor, family, reverse }: {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className={`font-semibold ${accent}`}>{label}</span>
-            <StatusPill tone={ok ? 'ok' : 'warn'}>{usedEgress && data.status === 'reached' ? '出口有响应' : traceStatusText[data.status]}</StatusPill>
+            <StatusPill tone={ok ? 'ok' : 'warn'} title={data.status === 'partial' ? '中间节点有响应，终点未响应 TCP 探针' : undefined}>
+              {usedEgress && data.status === 'reached' ? '出口有响应' : traceStatusText[data.status]}
+            </StatusPill>
           </div>
           {data.hop_count > 0 && <span className="font-mono font-semibold tabular-nums">{directionSummary(data)}</span>}
         </div>
@@ -145,7 +146,6 @@ function DirectionPanel({ data, label, from, to, visitor, family, reverse }: {
           <div className={`font-mono text-[11px] leading-relaxed ${accent}`}>{path.join(' → ')}</div>
         )}
         {!visitor && data.error && <p className="text-hm-warn">{data.error}</p>}
-        {data.status === 'partial' && <p className="text-[var(--hm-muted)]">中间节点有回应，未收到终点 TCP 响应。</p>}
       </div>
       {hops.length > 0 && (
         <table className="w-full table-fixed border-collapse text-left tabular-nums">
@@ -256,7 +256,7 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
           publicCallbacks.current?.onClose();
           return;
         }
-        setError(visitor ? '暂时无法读取公开路由，请稍后重试。' : err.message || '读取路由失败');
+        setError(visitor ? '公开路由暂不可用' : err.message || '读取路由失败');
       }
       if (!signal.aborted) timer = window.setTimeout(load, poll);
     }
@@ -303,37 +303,28 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
         }))}
       />
     </div>
-  ) : <span className="text-[var(--hm-muted)]">{visitor ? `TCP · ${formatFamilyLabel(family)}` : '采集历史'}</span>;
+  ) : null;
 
   const egressNotice = traceEgressNotice(round, family);
-  const configuredEgress = !visitor && family === 'ipv4' && (
-    history?.source?.ipv4?.use_public_egress || history?.target?.ipv4?.use_public_egress
-  );
   const content = (
     <>
       {error && <p role="alert" className="text-hm-error">{error}</p>}
-      {!history && !error && <p role="status" className="p-6 text-center text-[var(--hm-muted)]">正在读取路由…</p>}
+      {!history && !error && <p role="status" className="p-6 text-center text-[var(--hm-muted)]">加载中…</p>}
       {history && (
         <>
-          {visitor ? (
-            <p className="leading-relaxed text-[var(--hm-muted)]">
-              公开视图仅显示 IPv4 前两段和 IPv6 前 32 位，已隐藏内网地址和主机名。相同前缀可能代表不同跳点。{egressNotice}
-            </p>
-          ) : (
+          {!visitor && (
             <div className="space-y-1.5 px-1 text-[11px] leading-relaxed empty:hidden [overflow-wrap:anywhere]">
               <EndpointNote node={history.source} family={family} />
               <EndpointNote node={history.target} family={family} />
-              {(egressNotice || configuredEgress) && <p className="text-[var(--hm-muted)]">
-                {egressNotice || '抵达公网出口仍无法确认内网主机是否可达。'}
-              </p>}
               {history.reason && <p className="text-[var(--hm-muted)]">{formatFamilyLabel(family)} · {history.reason}</p>}
               {history.warning && <p className="text-hm-warn">{history.warning}</p>}
               {history.last_error && <p role="alert" className="text-hm-error">{history.last_error}</p>}
-              {busy && <p role="status" className="text-hm-accent">正在采集可用方向，完成后自动刷新。{round && '下方保留历史结果。'}</p>}
+              {busy && <p role="status" className="sr-only">采集完成后自动刷新</p>}
             </div>
           )}
           {round ? (
             <>
+              {egressNotice && <p className="px-1 text-[11px] text-[var(--hm-muted)]">{egressNotice}</p>}
               <Comparison round={round} visitor={visitor} />
               {round.reverse && compact && (
                 <SegmentedControl fill aria-label="路由方向" value={direction} onChange={setDirection}
@@ -348,14 +339,17 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
                 {round.reverse && (!compact || direction === 'reverse') && <DirectionPanel label="回程" data={round.reverse}
                   from={targetName} to={sourceName} visitor={visitor} family={family} reverse />}
               </div>
-              <p className="leading-relaxed text-[var(--hm-muted)]">
-                同一 TTL 可能有多个响应地址。星号代表本跳未响应，后续仍可到达。{both && '两端分别发起 TCP 追踪，RTT 是各自测得的往返时延。'}
-              </p>
+              <details className="px-1 text-[11px] leading-relaxed text-[var(--hm-muted)]">
+                <summary className="cursor-pointer">路由说明{visitor && ' · 地址已脱敏'}</summary>
+                <p>同一 TTL 可有多个地址。星号表示本跳未响应，后续仍可达。</p>
+                {both && <p>两端独立追踪，RTT 差为回程减去去程。AS 序列只比较可见跳点。</p>}
+                {visitor && <p>仅显示 IPv4 前两段或 IPv6 前 32 位。相同前缀可能属于不同跳点。内网地址和主机名已隐藏。</p>}
+              </details>
             </>
           ) : !busy && (
             <div className="hm-card-subtle space-y-2 px-4 py-8 text-center text-[var(--hm-muted)]">
               <Route className="mx-auto size-6 opacity-60" />
-              <p>{!visitor && history.can_run ? '还没有记录。点击「立即追踪」采集首轮去程和回程。' : '这条链路暂无路由记录'}</p>
+              <p>暂无路由记录</p>
             </div>
           )}
         </>
@@ -395,7 +389,7 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
       {configuring && history?.can_configure && (
         <Sheet open onClose={() => setConfiguring(false)} variant="full" desktop="dialog" desktopMaxWidth="max-w-7xl"
           title="配置双向路由" subtitle={`${sourceName} ↔ ${targetName} · TCP · ${formatFamilyLabel(family)}`}>
-          <Suspense fallback={<p role="status" className="text-xs text-[var(--hm-muted)]">正在读取配置…</p>}>
+          <Suspense fallback={<p role="status" className="text-xs text-[var(--hm-muted)]">加载中…</p>}>
             <GlobalTraceSettings initialSourceId={props.sourceHostId} initialTargetId={props.targetHostId} initialFamily={family}
               onSaved={() => { setConfiguring(false); refresh(); }} />
           </Suspense>

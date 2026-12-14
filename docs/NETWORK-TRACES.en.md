@@ -6,8 +6,8 @@ Global Network runs an independent TCP trace in each available direction on a se
 
 ## Select links around one node
 
-1. Open **Settings → Network and routing → Global Network** (系统设置 → 网络与路由 → 全球网络). Select a central node under 全球网络双向路由. From an individual link, use **全球网络 → 链路详情 → 双向路由 → 配置链路** to put that peer first.
-2. Choose IPv4 or IPv6 in the menu on the right. Click a line on the globe to add a link. Click it again to remove it. Click a node to change the center, or pick a host from the menu for a shared location. Use the peer list for missing or overlapping coordinates, or when the globe is unavailable. The menu moves below the globe on narrow screens.
+1. Open **Settings → Network and routing → Global Network** (系统设置 → 网络与路由 → 全球网络). Select a central node under 双向路由. From an individual link, use **全球网络 → 链路详情 → 双向路由 → 配置链路** to put that peer first.
+2. Choose IPv4 or IPv6. Click a line on the globe to add a link and click again to remove it. Selected links stay solid and highlighted. Only unselected, unavailable links use gray dashes. Click a node to change the center, or pick a host from the menu for a shared location. Use the peer list for missing or overlapping coordinates.
 3. Search by name, IATA code or address. Select all applies only to eligible peers for the current node, family and filter. Selections persist across nodes and families. Review the full list under **全部已选**. To trace links around A only, keep A ↔ B and A ↔ C and remove B ↔ C. Reverse entries and probe protocols for the same pair and family share one selection. The estimate counts available directions. New hosts do not join automatically.
 4. Leave scheduling off for manual traces or set an interval of 1–168 hours. The default is 24 hours. Select **保存双向路由**. If another admin updated the configuration, reload it and merge your edits.
 5. In link details, choose **双向路由** between the histogram and bandwidth tabs. Switch between **IPv4** and **IPv6** to load each family's history, then select **立即追踪** to start a new round. Pick a timestamp to compare both directions side by side or switch between them in a narrow panel. Changing the family never starts a trace.

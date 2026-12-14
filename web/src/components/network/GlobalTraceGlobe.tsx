@@ -16,7 +16,6 @@ interface GlobalTraceGlobeProps {
   onSource: (id: string) => void;
   onToggle: (peer: GlobalTracePeer) => void;
   feedback: string;
-  onDismiss: () => void;
   disabled: boolean;
 }
 
@@ -36,7 +35,7 @@ function hasCanvas() {
   }
 }
 
-export default function GlobalTraceGlobe({ source, peers, selected, onSource, onToggle, feedback, onDismiss, disabled }: GlobalTraceGlobeProps) {
+export default function GlobalTraceGlobe({ source, peers, selected, onSource, onToggle, feedback, disabled }: GlobalTraceGlobeProps) {
   const light = !useIsDarkTheme();
   const [supported] = useState(hasCanvas);
   const [cityId, setCityId] = useState('');
@@ -59,7 +58,7 @@ export default function GlobalTraceGlobe({ source, peers, selected, onSource, on
       nodes.push({
         ...origin, id: 'source', label: place(source), labelTone: 'source',
         color: colors.source, size: 6, priority: 100, shape: 'diamond',
-        tooltipHtml: tip(source.name || source.id, '当前中心节点'),
+        tooltipHtml: tip(source.name || source.id, '中心节点'),
       });
     }
     for (const group of groups) {
@@ -70,11 +69,11 @@ export default function GlobalTraceGlobe({ source, peers, selected, onSource, on
       nodes.push({
         id: group.id, lon: group.lon, lat: group.lat,
         label: count > 1 ? `${place(first)} ×${count}` : place(first),
-        color: blocked ? colors.blocked : active ? colors.selected : colors.available,
+        color: active ? colors.selected : blocked ? colors.blocked : colors.available,
         // 让地名参与画布的防重叠布局。强制显示所有选中地名会遮挡密集城市的连线。
         priority: active ? 8 : 0, size: active ? 5 : 4,
         tooltipHtml: tip(count > 1 ? `${place(first)} · ${count} 个对端` : first.name || first.id,
-          count > 1 ? '点击选择中心节点' : '点击切换中心节点'),
+          count > 1 ? '选择中心' : '设为中心'),
       });
       if (!source || !origin) continue;
 
@@ -83,25 +82,26 @@ export default function GlobalTraceGlobe({ source, peers, selected, onSource, on
       const step = Math.min(0.085, 0.38 / Math.max(1, count - 1));
       group.peers.forEach(({ key, candidate, node }, index) => {
         const checked = selected.has(key);
-        const unavailable = !!candidate.reason;
+        // 选中状态与可用性独立。设置图只画静态选线，避免空心光点切断实线。
+        const unavailable = !checked && !!candidate.reason;
         arcs.push({
           id: key, from: origin, to: group,
           color: unavailable ? colors.blocked : checked ? colors.selected : colors.available,
           width: checked ? 2.8 : 1.65, opacity: unavailable ? 0.55 : checked ? 1 : 0.78,
-          dashed: unavailable, highlighted: checked, animated: checked && !unavailable,
+          dashed: unavailable, highlighted: checked, animated: false,
           lateralOffset: (index - (count - 1) / 2) * step / scale,
           tooltipHtml: tip(`${source.name || source.id} ↔ ${node.name || node.id}`,
-            candidate.reason || candidate.warning || '点击连线添加或取消'),
+            candidate.reason || candidate.warning || (checked ? '点击移除' : '点击添加')),
         });
       });
     }
     return { arcs, nodes };
   }, [source, origin, groups, selected, colors.source, colors.selected, colors.available, colors.blocked]);
 
-  const hint = !source ? '请在菜单中选择中心节点'
-    : !origin ? '中心节点缺少坐标，可在菜单中选择链路'
-    : missing ? `${missing} 条同位置或无坐标链路可从菜单选择`
-    : !peers.length ? '当前筛选没有可绘制的链路' : '';
+  const hint = !source ? '请选择中心节点'
+    : !origin ? '无坐标，请从列表选择'
+    : missing ? `${missing} 条仅在列表显示`
+    : !peers.length ? '暂无连线' : '';
 
   function selectSource(id: string) {
     setCityId('');
@@ -148,7 +148,7 @@ export default function GlobalTraceGlobe({ source, peers, selected, onSource, on
           )}
         </div>
       ) : (
-        <p role="status" className="m-auto p-4 text-[var(--hm-muted)]">地球图不可用，请从菜单选择链路。</p>
+        <p role="status" className="m-auto p-4 text-[var(--hm-muted)]">地球不可用，请从列表选择</p>
       )}
       {supported && (
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-2 pb-3 pt-1 text-[11px] text-[var(--hm-muted)]">
@@ -161,13 +161,7 @@ export default function GlobalTraceGlobe({ source, peers, selected, onSource, on
               )}
             </>
           )}
-          {hint && <span className="text-center">{hint}</span>}
-        </div>
-      )}
-      {supported && arcs.length > 0 && (
-        <div className="flex items-center justify-center gap-2 px-2 py-2 min-h-9 text-[11px] text-[var(--hm-muted)] border-t border-[var(--hm-border)]">
-          <span role="status" className="truncate">{feedback || '点击连线添加或取消，点击节点切换中心'}</span>
-          {feedback && <button type="button" aria-label="关闭提示" className="p-1 shrink-0" onClick={onDismiss}><X className="size-3" /></button>}
+          <span role="status" className="max-w-full truncate">{feedback || hint || '点击连线选取'}</span>
         </div>
       )}
     </div>
