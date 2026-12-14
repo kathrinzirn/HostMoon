@@ -459,12 +459,12 @@ func (s *MetaStore) ListLatestSuccessNetTraces(sourceHostID string) ([]model.Net
 
 // ListNetTraceHistory 按源节点 + 城市 + 运营商 + 协议族查询历史留存路由记录（含完整逐跳数据）。
 func (s *MetaStore) ListNetTraceHistory(sourceHostID, iata, isp, family string, limit int) ([]model.NetTraceRecord, error) {
-	return s.listNetTraceHistory(sourceHostID, iata, isp, family, nil, limit)
+	return s.listNetTraceHistory(sourceHostID, iata, isp, family, nil, "", limit)
 }
 
 // ListNetTraceHistoryForTarget 先按当前 TCP 目标过滤，再取最近的记录。
 // 旧目标或无 ID 的历史即使城市、运营商、地址族都相同，也不属于当前公开目标。
-func (s *MetaStore) ListNetTraceHistoryForTarget(t model.NetProbeTarget, limit int) ([]model.NetTraceRecord, error) {
+func (s *MetaStore) ListNetTraceHistoryForTarget(t model.NetProbeTarget, legacyICMPID string, limit int) ([]model.NetTraceRecord, error) {
 	iata, isp := strings.ToUpper(strings.TrimSpace(t.IATA)), strings.TrimSpace(t.ISP)
 	family := strings.ToLower(strings.TrimSpace(t.AddressFamily))
 	if family == "" {
@@ -474,10 +474,10 @@ func (s *MetaStore) ListNetTraceHistoryForTarget(t model.NetProbeTarget, limit i
 		iata == "" || isp == "" || (family != "ipv4" && family != "ipv6") {
 		return nil, errors.New("无效的四网 TCP 追踪目标")
 	}
-	return s.listNetTraceHistory(t.SourceHostID, iata, isp, family, &t, limit)
+	return s.listNetTraceHistory(t.SourceHostID, iata, isp, family, &t, legacyICMPID, limit)
 }
 
-func (s *MetaStore) listNetTraceHistory(sourceHostID, iata, isp, family string, target *model.NetProbeTarget, limit int) ([]model.NetTraceRecord, error) {
+func (s *MetaStore) listNetTraceHistory(sourceHostID, iata, isp, family string, target *model.NetProbeTarget, legacyICMPID string, limit int) ([]model.NetTraceRecord, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
@@ -501,10 +501,17 @@ func (s *MetaStore) listNetTraceHistory(sourceHostID, iata, isp, family string, 
 	}
 	if target != nil {
 		// 旧记录未保存端口，只有在目标最后一次更新后采集的记录才可归入当前入口。
-		q += ` AND target_id=? AND target_addr=? AND protocol='tcp' AND
-			(target_port=? OR (target_port=0 AND julianday(collected_at) >=
-				(SELECT julianday(updated_at) FROM net_probe_targets WHERE id=?)))`
-		args = append(args, target.ID, strings.TrimSpace(target.TargetAddr), target.TargetPort, target.ID)
+		q += ` AND target_addr=? AND protocol='tcp' AND (
+			(target_id=? AND (target_port=? OR (target_port=0 AND julianday(collected_at) >=
+				(SELECT julianday(updated_at) FROM net_probe_targets WHERE id=?))))`
+		args = append(args, strings.TrimSpace(target.TargetAddr), target.ID, target.TargetPort, target.ID)
+		if legacyICMPID != "" {
+			// 旧采集器曾使用同组首个 ICMP 目标的 ID 下发 TCP 路由。仅接受两项均未再修改的旧记录。
+			q += ` OR (target_id=? AND target_port=0 AND julianday(collected_at)>=
+				(SELECT max(julianday(updated_at)) FROM net_probe_targets WHERE id IN (?,?) HAVING count(*)=2))`
+			args = append(args, legacyICMPID, target.ID, legacyICMPID)
+		}
+		q += ")"
 	}
 	q += ` ORDER BY collected_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)

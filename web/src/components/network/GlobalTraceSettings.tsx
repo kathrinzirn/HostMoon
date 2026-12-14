@@ -3,7 +3,7 @@ import { ArrowLeftRight, RefreshCw, Route, Search, X } from 'lucide-react';
 import { apiFetch, fmtTime } from '../../api';
 import { pickDefaultSource } from '../../utils/continents';
 import {
-  globalTraceKey, globalTracePeers, updateGlobalTraceSelection,
+  globalTraceKey, globalTracePeers, globalTraceTaskCount, updateGlobalTraceSelection,
   type GlobalTraceEndpoint, type GlobalTraceFamily, type GlobalTraceLink, type GlobalTraceSnapshot,
 } from '../../utils/networkGlobalTrace';
 import { formatFamilyLabel } from '../../utils/networkLabels';
@@ -32,11 +32,12 @@ function EndpointInfo({ endpoint }: { endpoint?: GlobalTraceEndpoint }) {
   return (
     <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11px] leading-relaxed text-[var(--hm-muted)]">
       <span className="min-w-0">
-        {endpoint?.nat ? '入口及映射端口' : '入口'} <span className="font-mono break-all">{endpoint?.inbound || '未配置'}</span>
+        {endpoint?.private ? '内网入口' : endpoint?.native_ipv6 ? '原生 IPv6 入口' : endpoint?.nat ? '入口及映射端口' : '入口'} <span className="font-mono break-all">{endpoint?.inbound || '未配置'}</span>
       </span>
       <span className="min-w-0">
         出口 <span className="font-mono break-all">{endpoint?.egress || '未知'}</span>
       </span>
+      {endpoint?.native_ipv6 && <span className="text-hm-accent">网卡与控制连接地址一致</span>}
       {(endpoint?.nat || endpoint?.mismatch) && (
         <span className="text-hm-warn">{endpoint.nat && 'NAT · '}{endpoint.mismatch ? '入出口地址不同' : '入出口地址可能不同'}</span>
       )}
@@ -169,6 +170,11 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
             仅采集已选直连链路的可用方向。关闭定时后仍可在链路详情手动采集。最大跳数、每跳发包数和历史留存天数与中国四网共用。
             出口为控制端当前观测到的同地址族 IP，实际业务出口可能不同。
           </p>
+          {(source?.[family].private || peers.some(peer => peer.node[family].private)) && (
+            <p className="text-[11.5px] leading-relaxed text-hm-warn">
+              跨网追踪 NAT 节点时，请在该主机的入站设置中核对「映射地址」和「外网映射端口」。内网地址可能只在本地可达。
+            </p>
+          )}
           <div className="grid min-w-0 grid-cols-1 gap-4 @[740px]/trace:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -257,7 +263,7 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <h4 aria-live="polite" className="font-semibold tabular-nums">
-                  已选 {selected.size} 条双向链路 · 最多 {selected.size * 2} 个单向任务
+                  已选 {selected.size} 条链路 · 预计 {globalTraceTaskCount(selected, candidates)} 个单向任务
                 </h4>
                 <GlassButton size="sm" material="clear" disabled={!selected.size || readOnly} onClick={() => update({ selected: new Map() })}>
                   清空全部

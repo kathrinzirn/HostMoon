@@ -25,11 +25,14 @@ type GlobalTraceUpdate struct {
 }
 
 type GlobalTraceEndpoint struct {
-	Inbound  string `json:"inbound,omitempty"` // 入口和端口由与实际拨号相同的策略解析
-	Egress   string `json:"egress,omitempty"`  // 仅在线控制连接观测到的同族源 IP
-	NAT      bool   `json:"nat,omitempty"`
-	Mismatch bool   `json:"mismatch,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	Inbound         string `json:"inbound,omitempty"` // 入口和端口由与实际拨号相同的策略解析
+	Egress          string `json:"egress,omitempty"`  // 仅在线控制连接观测到的同族源 IP
+	NAT             bool   `json:"nat,omitempty"`
+	Mismatch        bool   `json:"mismatch,omitempty"`
+	Private         bool   `json:"private,omitempty"`
+	NativeIPv6      bool   `json:"native_ipv6,omitempty"`
+	Reason          string `json:"reason,omitempty"`
+	implicitPrivate bool
 }
 
 type GlobalTraceNode struct {
@@ -71,8 +74,53 @@ func globalTraceListenerIssue(h model.Host) string {
 	return ""
 }
 
+// 一个节点可只登记内网 IPv4，但另有原生 IPv6。仅在没有显式映射时，
+// 允许已认证的同一 Agent 控制连接佐证唯一的公网网卡地址和实际监听。
+// 不把任意出口当成入口，也不把 IPv4 的 NAT 端口应用到 IPv6。
+func traceNativeIPv6(h model.Host, remote string) string {
+	if strings.TrimSpace(h.Inbound.AdvertiseHost) != "" || globalTraceListenerIssue(h) != "" || h.InboundError != "" ||
+		h.Inbound.ListenPort <= 0 || (h.Inbound.AdvertisePort > 0 && h.Inbound.AdvertisePort != h.Inbound.ListenPort) {
+		return ""
+	}
+	primary, ok := parseAddrClean(h.Address)
+	if !ok || !primary.Is4() || !(primary.IsPrivate() || prefixCGNAT.Contains(primary)) {
+		return ""
+	}
+	peer, ok := parseAddrClean(remote)
+	if !ok || !isPublicIPv6(peer) {
+		return ""
+	}
+	listener, err := netip.ParseAddrPort(h.ActualListen)
+	if err != nil || int(listener.Port()) != h.Inbound.ListenPort || (listener.Addr() != netip.IPv6Unspecified() && listener.Addr() != peer) {
+		return ""
+	}
+	matched := false
+	for _, raw := range h.Capabilities.IPv6Addrs {
+		addr, ok := parseAddrClean(strings.SplitN(raw, "/", 2)[0])
+		if !ok || !isPublicIPv6(addr) {
+			continue
+		}
+		if addr != peer {
+			return ""
+		}
+		matched = true
+	}
+	if !matched {
+		return ""
+	}
+	return netip.AddrPortFrom(peer, listener.Port()).String()
+}
+
 func globalTraceEndpoint(h model.Host, inbound, remote string, v6 bool) GlobalTraceEndpoint {
 	ep := GlobalTraceEndpoint{Inbound: inbound}
+	if v6 && inbound == "" {
+		inbound = traceNativeIPv6(h, remote)
+		ep.Inbound, ep.NativeIPv6 = inbound, inbound != ""
+	}
+	if entry, ok := parseAddrClean(inbound); ok && (entry.IsPrivate() || prefixCGNAT.Contains(entry)) {
+		ep.Private = true
+		ep.implicitPrivate = strings.TrimSpace(h.Inbound.AdvertiseHost) == ""
+	}
 	// 比较已解析地址，避免把域名、IPv4 映射写法、异族或离线误判成出入口不同。
 	if addr, ok := parseAddrClean(remote); ok && addr.Is6() == v6 {
 		ep.Egress = addr.String()
@@ -129,7 +177,7 @@ func (n GlobalTraceNode) endpoint(family string) GlobalTraceEndpoint {
 	return n.IPv4
 }
 
-func globalTraceDirectionIssue(src model.Host, dst GlobalTraceNode, family string) string {
+func globalTraceDirectionIssue(src model.Host, dst GlobalTraceNode, family string, configured bool) string {
 	if err := nettrace.GlobalTraceCapabilityError(src, family); err != nil {
 		return src.Name + " · " + err.Error()
 	}
@@ -137,23 +185,26 @@ func globalTraceDirectionIssue(src model.Host, dst GlobalTraceNode, family strin
 	if ep.Reason != "" {
 		return dst.Name + " · " + ep.Reason
 	}
+	if ep.implicitPrivate && !configured {
+		return dst.Name + " · 仅登记了内网地址，缺少反向入口"
+	}
 	if ap, err := netip.ParseAddrPort(ep.Inbound); err != nil || !scheduler.CanDialEndpoint(src, ap.Addr()) {
 		return src.Name + " · 缺少到该入口的出站协议栈"
 	}
 	return ""
 }
 
-func globalTraceCandidate(l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode) GlobalTraceCandidate {
+func globalTraceCandidate(l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode, origins traceOrigins) GlobalTraceCandidate {
 	c := GlobalTraceCandidate{GlobalTraceLink: l}
-	fwd := globalTraceDirectionIssue(a, nb, l.Family)
-	rev := globalTraceDirectionIssue(b, na, l.Family)
+	fwd := globalTraceDirectionIssue(a, nb, l.Family, origins.fromA)
+	rev := globalTraceDirectionIssue(b, na, l.Family, origins.fromB)
 	switch {
 	case fwd != "" && rev != "":
 		c.Reason = fwd + "。" + rev
 	case fwd != "":
-		c.Warning = "仅可从 " + b.Name + " 发起 · " + fwd
+		c.Warning = "仅 " + b.Name + " → " + a.Name + " · " + strings.TrimPrefix(fwd, b.Name+" · ")
 	case rev != "":
-		c.Warning = "仅可从 " + a.Name + " 发起 · " + rev
+		c.Warning = "仅 " + a.Name + " → " + b.Name + " · " + strings.TrimPrefix(rev, a.Name+" · ")
 	}
 	return c
 }
@@ -172,7 +223,7 @@ func (s *Service) GetGlobalTraceSettings(ctx context.Context, caller Caller) (Gl
 	if err != nil {
 		return out, err
 	}
-	targets, err := s.Meta.ListNetProbeTargets("")
+	links, err := s.activeGlobalLinks()
 	if err != nil {
 		return out, err
 	}
@@ -195,16 +246,13 @@ func (s *Service) GetGlobalTraceSettings(ctx context.Context, caller Caller) (Gl
 	if ctx.Err() != nil {
 		return GlobalTraceSettings{}, ctx.Err()
 	}
-	seen := make(map[model.GlobalTraceLink]bool)
-	for _, t := range targets {
-		l, ok := model.GlobalTraceLinkForTarget(t)
+	for l, origins := range links {
 		i, okA := index[l.A]
 		j, okB := index[l.B]
-		if !ok || !okA || !okB || seen[l] {
+		if !okA || !okB {
 			continue
 		}
-		seen[l] = true
-		out.Candidates = append(out.Candidates, globalTraceCandidate(l, members[i], members[j], out.Nodes[i], out.Nodes[j]))
+		out.Candidates = append(out.Candidates, globalTraceCandidate(l, members[i], members[j], out.Nodes[i], out.Nodes[j], origins))
 	}
 	slices.SortFunc(out.Candidates, func(a, b GlobalTraceCandidate) int {
 		return model.CompareGlobalTraceLinks(a.GlobalTraceLink, b.GlobalTraceLink)

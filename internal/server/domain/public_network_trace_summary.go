@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"slices"
 	"strings"
+	"time"
 
 	"hostmoon/internal/server/nettrace"
 	"hostmoon/pkg/geo"
@@ -22,9 +23,16 @@ type publicChinaTraceSummary struct {
 	waypoints                 []geo.TraceWaypoint
 }
 
-func (s publicChinaTraceSummary) matches(t model.NetProbeTarget) bool {
-	// 早期记录未保存端口，沿用原有的脱敏摘要。逐跳历史另行校验目标更新时间。
-	return (s.port == 0 || s.port == t.TargetPort) && s.target == publicChinaTraceFingerprint(t.ID, t.TargetAddr)
+func (s publicChinaTraceSummary) matches(pair publicChinaTraceTarget, collected time.Time) bool {
+	t := pair.tcp
+	if s.port != 0 && s.port != t.TargetPort {
+		return false
+	}
+	if s.target == publicChinaTraceFingerprint(t.ID, t.TargetAddr) {
+		return true
+	}
+	return s.port == 0 && pair.legacyID != "" && !collected.Before(t.StoredUpdate) &&
+		s.target == publicChinaTraceFingerprint(pair.legacyID, t.TargetAddr)
 }
 
 func publicTraceASToken(name string) bool {

@@ -57,16 +57,24 @@ func (s *Service) authorizeGlobalTrace(caller Caller, scope model.TokenScope, re
 	return l, nil
 }
 
-// 同一对端可能同时有多种协议，甚至只有反向存储的目标。只按实际生效的直连组合判断。
-func (s *Service) activeGlobalLinks() (map[model.GlobalTraceLink]bool, error) {
+// 同一对端可能同时有多种协议。保留实际发起方，防止在逆向视图中跨网络使用自动登记的私网地址。
+type traceOrigins struct{ fromA, fromB bool }
+
+func (s *Service) activeGlobalLinks() (map[model.GlobalTraceLink]traceOrigins, error) {
 	targets, err := s.Meta.ListNetProbeTargets("")
 	if err != nil {
 		return nil, err
 	}
-	active := make(map[model.GlobalTraceLink]bool)
+	active := make(map[model.GlobalTraceLink]traceOrigins)
 	for _, t := range targets {
 		if l, ok := model.GlobalTraceLinkForTarget(t); ok {
-			active[l] = true
+			origins := active[l]
+			if t.SourceHostID == l.A {
+				origins.fromA = true
+			} else {
+				origins.fromB = true
+			}
+			active[l] = origins
 		}
 	}
 	return active, nil
@@ -121,10 +129,11 @@ func (s *Service) GetGlobalTraceHistory(ctx context.Context, caller Caller, req 
 	out.CanConfigure = s.AuthorizeGlobal(caller, model.ScopeAdminFull) == nil
 	out.Source = s.globalTraceNode(ctx, a)
 	out.Target = s.globalTraceNode(ctx, b)
-	c := globalTraceCandidate(l, a, b, out.Source, out.Target)
+	origins, exists := active[l]
+	c := globalTraceCandidate(l, a, b, out.Source, out.Target, origins)
 	out.Warning = c.Warning
 	switch {
-	case !active[l]:
+	case !exists:
 		out.Reason = "此地址族已没有启用的直连互测目标"
 	case c.Reason != "":
 		out.Reason = c.Reason
@@ -164,13 +173,6 @@ func (s *Service) RunGlobalTrace(caller Caller, req GlobalTraceQuery) (map[strin
 	link, err := s.authorizeGlobalTrace(caller, model.ScopeOpsStandard, req)
 	if err != nil {
 		return nil, err
-	}
-	active, err := s.activeGlobalLinks()
-	if err != nil {
-		return nil, err
-	}
-	if !active[link] {
-		return nil, fmt.Errorf("%w: 此地址族没有启用的直连互测目标", ErrBadRequest)
 	}
 	err = s.startGlobalTrace(context.Background(), link, time.Time{})
 	if err != nil {
@@ -228,7 +230,16 @@ func (s *Service) startGlobalTrace(parent context.Context, l model.GlobalTraceLi
 	if parent.Err() != nil {
 		return parent.Err()
 	}
-	if c := globalTraceCandidate(l, a, b, na, nb); c.Reason != "" {
+	// 定时任务可能在队列中等候，按下发时的直连方向重新判断。
+	active, err := s.activeGlobalLinks()
+	if err != nil {
+		return err
+	}
+	origins, ok := active[l]
+	if !ok {
+		return fmt.Errorf("%w: 此地址族没有启用的直连互测目标", ErrBadRequest)
+	}
+	if c := globalTraceCandidate(l, a, b, na, nb, origins); c.Reason != "" {
 		return fmt.Errorf("%w: %s", ErrBadRequest, c.Reason)
 	}
 	g.mu.Lock()
@@ -254,7 +265,7 @@ func (s *Service) startGlobalTrace(parent context.Context, l model.GlobalTraceLi
 	g.running[l] = globalTraceJob{cancel: cancel, scheduled: scheduled}
 	go func() {
 		defer cancel()
-		round := s.collectGlobalTrace(ctx, l, a, b, na, nb)
+		round := s.collectGlobalTrace(ctx, l, a, b, na, nb, origins)
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		delete(g.running, l)
@@ -288,10 +299,10 @@ func (s *Service) recordGlobalTraceError(l model.GlobalTraceLink, msg string, er
 	log.Printf("[global-trace] %s/%s %s: %v", l.A, l.B, l.Family, err)
 }
 
-func (s *Service) collectGlobalTrace(ctx context.Context, l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode) model.GlobalTraceRound {
+func (s *Service) collectGlobalTrace(ctx context.Context, l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode, origins traceOrigins) model.GlobalTraceRound {
 	cfg := s.Traces.GetConfig()
-	trace := func(src model.Host, dst GlobalTraceNode) model.GlobalTraceDirection {
-		if reason := globalTraceDirectionIssue(src, dst, l.Family); reason != "" {
+	trace := func(src model.Host, dst GlobalTraceNode, configured bool) model.GlobalTraceDirection {
+		if reason := globalTraceDirectionIssue(src, dst, l.Family, configured); reason != "" {
 			return model.GlobalTraceDirection{Status: "unavailable", Error: reason}
 		}
 		// 固定拨号方和地址族，只使用已验证的解析结果。绝不翻转现有互测或者把控制连接的出口当作入口。
@@ -303,8 +314,8 @@ func (s *Service) collectGlobalTrace(ctx context.Context, l model.GlobalTraceLin
 	}
 	round := model.GlobalTraceRound{CollectedAt: time.Now().UTC()}
 	var wg sync.WaitGroup
-	wg.Go(func() { round.Forward = trace(a, nb) })
-	wg.Go(func() { round.Reverse = trace(b, na) })
+	wg.Go(func() { round.Forward = trace(a, nb, origins.fromA) })
+	wg.Go(func() { round.Reverse = trace(b, na, origins.fromB) })
 	wg.Wait()
 	return round
 }
@@ -322,7 +333,7 @@ func (s *Service) dispatchDueGlobalTraces(ctx context.Context, now time.Time) er
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !active[l] {
+		if _, ok := active[l]; !ok {
 			continue
 		}
 		err = s.startGlobalTrace(ctx, l, now)

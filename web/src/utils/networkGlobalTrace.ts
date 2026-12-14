@@ -5,6 +5,8 @@ export interface GlobalTraceEndpoint {
   egress?: string;
   nat?: boolean;
   mismatch?: boolean;
+  private?: boolean;
+  native_ipv6?: boolean;
   reason?: string;
 }
 
@@ -89,4 +91,17 @@ export function globalTracePeers(
     Number(!!x.candidate.reason) - Number(!!y.candidate.reason) ||
     (x.node.name || x.node.id).localeCompare(y.node.name || y.node.id, 'zh-CN'),
   );
+}
+
+// 预览按可测方向计数，保留的失效选择不再占用任务数。
+export function globalTraceTaskCount(
+  selected: ReadonlyMap<string, GlobalTraceLink>,
+  candidates: ReadonlyMap<string, GlobalTraceCandidate>,
+) {
+  let count = 0;
+  for (const key of selected.keys()) {
+    const candidate = candidates.get(key);
+    if (candidate && !candidate.reason) count += candidate.warning ? 1 : 2;
+  }
+  return count;
 }

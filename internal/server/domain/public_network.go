@@ -595,9 +595,9 @@ func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publ
 					cell.Live = rk.Live
 					cell.Health = rk.Health
 				}
-				if tcp, matched := traceTargets.match(t, chinaICMPEnabled); matched {
+				if pair, matched := traceTargets.match(t, chinaICMPEnabled); matched {
 					cell.TraceEnabled = pubCfg.ShowChinaTraces && globalTraceMember(srcHost)
-					if tr, ok := traceByKey[fam+"|"+iata+"|"+isp]; ok && tr.public.matches(tcp) {
+					if tr, ok := traceByKey[fam+"|"+iata+"|"+isp]; ok && tr.public.matches(pair, tr.CollectedAt) {
 						cell.RouteLabel = tr.public.label
 						cell.RoutePath = tr.public.path
 						cell.RouteDetail = tr.public.detail

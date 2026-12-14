@@ -32,11 +32,18 @@ type RouteHistoryProps = Props & (
 
 function EndpointNote({ node, family }: { node?: GlobalTraceNode; family: GlobalTraceFamily }) {
   const ep = node?.[family];
-  if (!node || !ep || !(ep.nat || ep.mismatch)) return null;
+  if (!node || !ep) return null;
+  if (ep.native_ipv6) return (
+    <div className="hm-card-subtle px-3 py-2.5 text-xs [overflow-wrap:anywhere]">
+      <strong>{node.name}</strong> · 使用原生 IPv6 入口，公网网卡地址与控制连接来源一致。实际可达性以终点响应为准。
+    </div>
+  );
+  if (!(ep.nat || ep.mismatch || ep.private)) return null;
   return (
     <div className="hm-card-subtle space-y-1 px-3 py-2.5 text-xs [overflow-wrap:anywhere]">
       <div className="font-medium text-hm-warn">
-        {node.name} · NAT {ep.mismatch ? '入出口 IP 不同' : '入出口 IP 可能不同'}，往返路径可能不同
+        {node.name} · {ep.private ? '内网入口仅对能访问该内网的节点有效。跨网追踪请核对主机的映射地址和外网映射端口。' : ''}
+        {ep.mismatch ? '入口与出口 IP 不同，往返路径可能不同。' : ep.nat ? 'NAT 节点的入口与出口 IP 可能不同。' : ''}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[var(--hm-muted)]">
         <span>当前入口 <span className="font-mono">{ep.inbound || '不可用'}</span></span>

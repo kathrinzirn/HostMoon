@@ -29,7 +29,12 @@ func publicGlobalTracePeer(t model.NetProbeTarget, sourceID string, hosts map[st
 }
 
 // 四网追踪按城市、运营商、协议族去重，每组只执行当前的 TCP 目标。
-type publicChinaTraceTargets map[string]model.NetProbeTarget
+type publicChinaTraceTargets map[string]publicChinaTraceTarget
+
+type publicChinaTraceTarget struct {
+	tcp      model.NetProbeTarget
+	legacyID string
+}
 
 func publicChinaTraceKey(t model.NetProbeTarget) string {
 	return normFamilyOrV4(strings.ToLower(strings.TrimSpace(t.AddressFamily))) + "|" + strings.ToUpper(strings.TrimSpace(t.IATA)) + "|" + strings.TrimSpace(t.ISP)
@@ -37,25 +42,45 @@ func publicChinaTraceKey(t model.NetProbeTarget) string {
 
 func indexPublicChinaTraces(targets []model.NetProbeTarget) publicChinaTraceTargets {
 	out := make(publicChinaTraceTargets)
+	// 旧采集器按创建时间取该组首项为 ID，后来找到 TCP 项时只替换端口。
+	// 只有仍在用、完全同址的前置 ICMP 项可以作旧 TCP 追踪别名。当前目标若有歧义则不建立别名。
+	first := make(map[string]model.NetProbeTarget)
 	for _, t := range targets {
 		family := normFamilyOrV4(strings.ToLower(strings.TrimSpace(t.AddressFamily)))
-		if t.ID == "" || t.Category != "china_isp" || t.Protocol != model.ProbeTCP || strings.TrimSpace(t.ISP) == "" ||
+		if t.ID == "" || t.Category != "china_isp" || strings.TrimSpace(t.ISP) == "" ||
 			(family != "ipv4" && family != "ipv6") || !model.IsChinaISPTarget(t) ||
 			!isPublicTargetAllowed(t, model.PublicPortalConfig{}) || (t.RouteMode != "" && t.RouteMode != model.RouteDirect) {
 			continue
 		}
-		out[publicChinaTraceKey(t)] = t
+		key := publicChinaTraceKey(t)
+		earlier, seen := first[key]
+		if !seen {
+			first[key] = t
+		}
+		if t.Protocol != model.ProbeTCP {
+			continue
+		}
+		pair := publicChinaTraceTarget{tcp: t}
+		if _, dup := out[key]; !dup && seen && earlier.Protocol == model.ProbeICMP && earlier.SourceHostID == t.SourceHostID &&
+			strings.TrimSpace(earlier.TargetAddr) == strings.TrimSpace(t.TargetAddr) && !earlier.StoredUpdate.IsZero() && !t.StoredUpdate.IsZero() {
+			pair.legacyID = earlier.ID
+			if earlier.StoredUpdate.After(pair.tcp.StoredUpdate) {
+				pair.tcp.StoredUpdate = earlier.StoredUpdate
+			}
+		}
+		out[key] = pair
 	}
 	return out
 }
 
-func (targets publicChinaTraceTargets) match(t model.NetProbeTarget, icmpEnabled bool) (model.NetProbeTarget, bool) {
-	tcp, ok := targets[publicChinaTraceKey(t)]
+func (targets publicChinaTraceTargets) match(t model.NetProbeTarget, icmpEnabled bool) (publicChinaTraceTarget, bool) {
+	pair, ok := targets[publicChinaTraceKey(t)]
+	tcp := pair.tcp
 	if !ok || t.Category != "china_isp" || t.SourceHostID != tcp.SourceHostID || (t.RouteMode != "" && t.RouteMode != model.RouteDirect) ||
 		strings.TrimSpace(t.TargetAddr) != strings.TrimSpace(tcp.TargetAddr) {
-		return model.NetProbeTarget{}, false
+		return publicChinaTraceTarget{}, false
 	}
-	return tcp, (t.Protocol == model.ProbeTCP && t.ID == tcp.ID) || (t.Protocol == model.ProbeICMP && icmpEnabled)
+	return pair, (t.Protocol == model.ProbeTCP && t.ID == tcp.ID) || (t.Protocol == model.ProbeICMP && icmpEnabled)
 }
 
 // PublicNetworkTraces 重新核对已发布的公开 ID 与当前目标，不依赖可能尚未刷新的游客概览或曲线快照。
@@ -91,11 +116,11 @@ func (s *Service) PublicNetworkTraces(sourcePublicID, publicTargetID string) (mo
 		if !env.pubCfg.ShowChinaTraces || !env.chinaSrcSet[sourceID] || !env.hostMap[sourceID].Modules.NetProbe {
 			return out, ErrForbidden
 		}
-		tcp, ok := indexPublicChinaTraces(env.targetsBySrc[sourceID]).match(*t, env.probeSettings.ChinaISPICMPEnabled)
+		target, ok := indexPublicChinaTraces(env.targetsBySrc[sourceID]).match(*t, env.probeSettings.ChinaISPICMPEnabled)
 		if !ok {
 			return out, ErrForbidden
 		}
-		out.Items, err = s.publicChinaTraceHistory(tcp)
+		out.Items, err = s.publicChinaTraceHistory(target)
 	} else {
 		if !env.pubCfg.ShowGlobalTraces || !env.globalSrcSet[sourceID] || !env.pubCfg.ShowMeshInPublic {
 			return out, ErrForbidden
@@ -119,8 +144,8 @@ func (s *Service) PublicNetworkTraces(sourcePublicID, publicTargetID string) (mo
 	return out, nil
 }
 
-func (s *Service) publicChinaTraceHistory(tcp model.NetProbeTarget) ([]model.PublicTraceRoundDTO, error) {
-	records, err := s.Meta.ListNetTraceHistoryForTarget(tcp, publicTraceLimit)
+func (s *Service) publicChinaTraceHistory(target publicChinaTraceTarget) ([]model.PublicTraceRoundDTO, error) {
+	records, err := s.Meta.ListNetTraceHistoryForTarget(target.tcp, target.legacyID, publicTraceLimit)
 	if err != nil {
 		return nil, err
 	}

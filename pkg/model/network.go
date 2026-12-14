@@ -26,8 +26,9 @@ const (
 
 // NetProbeTarget 定义一条有向网络探测任务（源 -> 目标）。
 type NetProbeTarget struct {
-	FromChinaTemplate bool `json:"-"` // 仅供控制面识别模板归属，不接受客户端指定。
-	LegacyProbe       bool `json:"-"` // 旧库中没有归属信息的目标。
+	StoredUpdate      time.Time `json:"-"` // 元库目标更新时间，用于核验早期未记录 TCP 端口的路由
+	FromChinaTemplate bool      `json:"-"` // 仅供控制面识别模板归属，不接受客户端指定。
+	LegacyProbe       bool      `json:"-"` // 旧库中没有归属信息的目标。
 
 	ID            string         `json:"id"`
 	Name          string         `json:"name"`

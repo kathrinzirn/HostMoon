@@ -1934,7 +1934,7 @@ func (s *MetaStore) loadNetProbeTargetsSnapshot() ([]model.NetProbeTarget, map[s
 	gen := s.netProbeTargetsGen
 	s.cacheMu.RUnlock()
 
-	rows, err := s.ro().Query(`SELECT data_json FROM net_probe_targets ORDER BY created_at`)
+	rows, err := s.ro().Query(`SELECT data_json, updated_at FROM net_probe_targets ORDER BY created_at`)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1942,10 +1942,11 @@ func (s *MetaStore) loadNetProbeTargetsSnapshot() ([]model.NetProbeTarget, map[s
 	out := []model.NetProbeTarget{}
 	byID := make(map[string]int)
 	for rows.Next() {
-		var raw string
-		if rows.Scan(&raw) == nil {
+		var raw, updated string
+		if rows.Scan(&raw, &updated) == nil {
 			var t storedNetProbeTarget
 			if json.Unmarshal([]byte(raw), &t) == nil {
+				t.StoredUpdate = parseTime(updated)
 				t.LegacyProbe = t.FromChinaTemplate == nil
 				t.NetProbeTarget.FromChinaTemplate = t.FromChinaTemplate != nil && *t.FromChinaTemplate
 				byID[t.ID] = len(out)

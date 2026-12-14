@@ -70,7 +70,7 @@
 
 **[全球网络双向路由](NETWORK-TRACES.md)** 使用 `network_trace_manage`。两个方向均由各自的 Agent 执行 TCP 追踪。
 
-1. 用 `get_global_settings` 读取 `config`、`nodes`、`candidates`。节点分地址族列出入口、控制端观测出口和 NAT 提示。候选的 `reason` 表示不可新选，`warning` 表示只有一个方向可测。
+1. 用 `get_global_settings` 读取 `config`、`nodes`、`candidates`。节点分地址族列出入口、控制端观测出口和 NAT 提示。`private` 标识内网入口，`native_ipv6` 标识已核对网卡、控制连接与监听的原生 IPv6 入口。候选的 `reason` 表示不可新选，`warning` 表示只有一个方向可测。
 2. 用 `set_global_settings` 提交完整 `global_config`，包括当前 `revision`、定时开关 `enabled`、间隔 `interval_hours`（1–168）及 `links`。每项填写主机 ID `a`、`b` 和 `family`（`ipv4` 或 `ipv6`）。例如只保留一个中心的链路，筛选所有包含该主机 ID 的可用候选，去掉提示字段后提交。提交 `enabled=false` 和 `links=[]` 可清空。版本冲突须重读。
 3. 对已选链路，用 `run` 同时指定 `source_host_id`、`target_host_id`、`family`。调用方须有两端的运维权限。收到 `accepted` 后，以相同参数调用 `history` 查询 `running` 和 `items`，默认 30 轮，`limit` 最多 100。每轮按所选源返回 `forward` 和 `reverse`。四网查询和采集沿用 `iata`、`isp`，不要与 `target_host_id` 混用。
 4. 全局管理员通过 `system_settings_manage` 的 `get_public_portal` 读取版本，再用 `set_public_portal` 提交 `payload.projection_version` 与 `show_china_traces`、`show_global_traces` 中需要更新的字段。开关默认关闭。游客查询通过 `public_portal_query` 的 `network` 取得 `trace_enabled`，再用 `network_traces` 和 `source_public_id`、`public_target_id` 读取最多 20 轮只读历史。IPv4 仅保留前两段，IPv6 仅保留前 32 位，主机名及内网地址隐藏。

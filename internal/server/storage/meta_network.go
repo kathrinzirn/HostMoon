@@ -155,6 +155,9 @@ func (s *MetaStore) saveNetProbeTarget(exec sqlExecer, t *model.NetProbeTarget) 
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET source_host_id=excluded.source_host_id, target_host_id=excluded.target_host_id, enabled=excluded.enabled, data_json=excluded.data_json, updated_at=excluded.updated_at`,
 		t.ID, t.SourceHostID, t.TargetHostID, en, string(b), now, now)
+	if err == nil {
+		t.StoredUpdate = parseTime(now)
+	}
 	return err
 }
 

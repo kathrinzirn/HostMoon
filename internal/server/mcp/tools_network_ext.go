@@ -98,7 +98,7 @@ func networkExtTools() []toolDef {
 		{
 			Name:     "network_trace_manage",
 			MinScope: model.ScopeReadOnly,
-			Description: "管理全球网络双向路由、中国四网路由与跳点 IP 地理位置人工标定。全球网络用 get_global_settings / set_global_settings 查询候选、NAT 及配置链路（全局 admin_full），history / run 同传两端主机 ID 与地址族。四网支持查询最新追踪（list_latest）、历史记录（history）、" +
+			Description: "管理全球网络双向路由、中国四网路由与跳点 IP 地理位置人工标定。全球网络用 get_global_settings / set_global_settings 查询候选、NAT 及配置链路（全局 admin_full），private 标识内网入口，native_ipv6 标识已核对网卡与控制连接的原生 IPv6，history / run 同传两端主机 ID 与地址族。四网支持查询最新追踪（list_latest）、历史记录（history）、" +
 				"手动触发单线/全量追踪（run，ops_standard）、检测节点追踪能力（nodes_status）、" +
 				"管理 IP 地理位置人工标定覆写（list_geo_overrides / upsert_geo_override / delete_geo_override）、" +
 				"读写路由追踪调度配置与测试 API v4 Token（get_settings / set_settings / test_v4_token）。",
