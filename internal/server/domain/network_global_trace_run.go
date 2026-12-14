@@ -129,6 +129,8 @@ func (s *Service) GetGlobalTraceHistory(ctx context.Context, caller Caller, req 
 	out.CanConfigure = s.AuthorizeGlobal(caller, model.ScopeAdminFull) == nil
 	out.Source = s.globalTraceNode(ctx, a)
 	out.Target = s.globalTraceNode(ctx, b)
+	s.useTraceEgress(&out.Source, a, cfg.PublicEgressA)
+	s.useTraceEgress(&out.Target, b, cfg.PublicEgressB)
 	origins, exists := active[l]
 	c := globalTraceCandidate(l, a, b, out.Source, out.Target, origins)
 	out.Warning = c.Warning
@@ -239,9 +241,6 @@ func (s *Service) startGlobalTrace(parent context.Context, l model.GlobalTraceLi
 	if !ok {
 		return fmt.Errorf("%w: 此地址族没有启用的直连互测目标", ErrBadRequest)
 	}
-	if c := globalTraceCandidate(l, a, b, na, nb, origins); c.Reason != "" {
-		return fmt.Errorf("%w: %s", ErrBadRequest, c.Reason)
-	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err := g.busy(l); err != nil {
@@ -256,6 +255,12 @@ func (s *Service) startGlobalTrace(parent context.Context, l model.GlobalTraceLi
 	}
 	if scheduled && cfg.LastMS > scheduledAt.Add(-time.Duration(cfg.IntervalHours)*time.Hour).UnixMilli() {
 		return nil
+	}
+	// 与任务登记共用锁内读取的最新策略，避免并发切换 NAT 选项仍向原地址发包。
+	s.useTraceEgress(&na, a, cfg.PublicEgressA)
+	s.useTraceEgress(&nb, b, cfg.PublicEgressB)
+	if c := globalTraceCandidate(l, a, b, na, nb, origins); c.Reason != "" {
+		return fmt.Errorf("%w: %s", ErrBadRequest, c.Reason)
 	}
 	if g.running == nil {
 		g.running = make(map[model.GlobalTraceLink]globalTraceJob)
@@ -299,14 +304,45 @@ func (s *Service) recordGlobalTraceError(l model.GlobalTraceLink, msg string, er
 	log.Printf("[global-trace] %s/%s %s: %v", l.A, l.B, l.Family, err)
 }
 
+// traceIPv4Egress 在任务实际下发前重读当前会话，不使用表单或历史记录里的地址。
+func (s *Service) traceIPv4Egress(ctx context.Context, hostID string, canProbe bool) string {
+	gw := s.traceEgress
+	if gw == nil || ctx.Err() != nil {
+		return ""
+	}
+	if ip := publicTraceIPv4(gw.RemoteIP(hostID)); ip != "" {
+		return ip
+	}
+	if ip := publicTraceIPv4(gw.RecentTraceIPv4Egress(hostID)); ip != "" {
+		return ip
+	}
+	if !canProbe {
+		return ""
+	}
+	ip, err := gw.ProbeTraceIPv4Egress(ctx, hostID, s.Cfg.AgentPublicAddr)
+	if err != nil {
+		return ""
+	}
+	return publicTraceIPv4(ip)
+}
+
 func (s *Service) collectGlobalTrace(ctx context.Context, l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode, origins traceOrigins) model.GlobalTraceRound {
 	cfg := s.Traces.GetConfig()
 	trace := func(src model.Host, dst GlobalTraceNode, configured bool) model.GlobalTraceDirection {
 		if reason := globalTraceDirectionIssue(src, dst, l.Family, configured); reason != "" {
 			return model.GlobalTraceDirection{Status: "unavailable", Error: reason}
 		}
-		// 固定拨号方和地址族，只使用已验证的解析结果。绝不翻转现有互测或者把控制连接的出口当作入口。
-		ap, err := netip.ParseAddrPort(dst.endpoint(l.Family).Inbound)
+		ep := dst.endpoint(l.Family)
+		if l.Family == "ipv4" && ep.UsePublicEgress {
+			ip := s.traceIPv4Egress(ctx, dst.ID, ep.canProbeEgress)
+			if ip == "" {
+				return model.GlobalTraceDirection{Status: "unavailable", Error: "未观测到该节点的公网 IPv4 出口，请检查节点至控制端的 IPv4 连通性"}
+			}
+			direction := s.Traces.TraceGlobalDirection(ctx, src, ip, ep.EgressPort, l.Family, cfg)
+			direction.UsedPublicEgress = true
+			return direction
+		}
+		ap, err := netip.ParseAddrPort(ep.Inbound)
 		if err != nil || ap.Addr().Unmap().Is6() != (l.Family == "ipv6") {
 			return model.GlobalTraceDirection{Status: "unavailable", Error: "对端入口无法解析为指定地址族"}
 		}

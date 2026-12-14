@@ -14,15 +14,23 @@ import (
 	"hostmoon/pkg/model"
 )
 
+func traceEgressHostsSchema(description string) map[string]any {
+	return map[string]any{
+		"type": "array", "description": description,
+		"items": map[string]any{"type": "string", "minLength": 1, "description": "纳管 NAT 或内网 IPv4 节点的主机 ID"},
+	}
+}
+
 func globalTraceConfigSchema() map[string]any {
 	return map[string]any{
 		"type": "object", "additionalProperties": false,
 		"description": "set_global_settings 必填。先读取 get_global_settings 的 config.revision，再整体替换链路选择。仅全局 admin_full 可用。",
 		"required":    []string{"revision", "enabled", "interval_hours", "links"},
 		"properties": map[string]any{
-			"revision":       map[string]any{"type": "integer", "minimum": 0, "description": "当前配置版本，并发冲突须重新读取"},
-			"enabled":        map[string]any{"type": "boolean", "description": "是否定时追踪，关闭后仍可手动运行已选链路"},
-			"interval_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 168, "description": "每条双向链路的采集间隔，单位为小时"},
+			"revision":               map[string]any{"type": "integer", "minimum": 0, "description": "当前配置版本，并发冲突须重新读取"},
+			"enabled":                map[string]any{"type": "boolean", "description": "是否定时追踪，关闭后仍可手动运行已选链路"},
+			"interval_hours":         map[string]any{"type": "integer", "minimum": 1, "maximum": 168, "description": "每条双向链路的采集间隔，单位为小时"},
+			"public_egress_host_ids": traceEgressHostsSchema("反向路由追踪使用公网出口的完整节点名单。仅影响指向这些节点的 IPv4 追踪，不修改入站或 IPv6。省略保留，[] 全关。"),
 			"links": map[string]any{
 				"type": "array", "description": "candidates 中选定的纳管直连链路。相同地址族的 A↔B 去重。传 [] 并关闭定时以清空。",
 				"items": map[string]any{
@@ -98,7 +106,7 @@ func networkExtTools() []toolDef {
 		{
 			Name:     "network_trace_manage",
 			MinScope: model.ScopeReadOnly,
-			Description: "管理全球网络双向路由、中国四网路由与跳点 IP 地理位置人工标定。全球网络用 get_global_settings / set_global_settings 查询候选、NAT 及配置链路（全局 admin_full），private 标识内网入口，native_ipv6 标识已核对网卡与控制连接的原生 IPv6，history / run 同传两端主机 ID 与地址族。四网支持查询最新追踪（list_latest）、历史记录（history）、" +
+			Description: "管理全球网络双向路由、中国四网路由与跳点 IP 地理位置人工标定。全球网络用 get_global_settings / set_global_settings 预览节点坐标、候选方向，配置链路和 NAT 公网出口（全局 admin_full）。history / run 同传两端主机 ID 与地址族，used_public_egress 表明当次追踪到公网出口。四网支持查询最新追踪（list_latest）、历史记录（history）、" +
 				"手动触发单线/全量追踪（run，ops_standard）、检测节点追踪能力（nodes_status）、" +
 				"管理 IP 地理位置人工标定覆写（list_geo_overrides / upsert_geo_override / delete_geo_override）、" +
 				"读写路由追踪调度配置与测试 API v4 Token（get_settings / set_settings / test_v4_token）。",
@@ -123,21 +131,22 @@ func networkExtTools() []toolDef {
 							"set_global_settings",
 						},
 					},
-					"source_host_id": map[string]any{"type": "string", "description": "观测源主机 ID。全球 history / run 必填，须同时有对端权限"},
-					"target_host_id": map[string]any{"type": "string", "minLength": 1, "description": "history / run 传入时查询或启动全球双向路由，须同传 source_host_id、family，不能与四网 iata、isp、all 混用"},
-					"global_config":  globalTraceConfigSchema(),
-					"host_id":        map[string]any{"type": "string", "description": "nodes_status 可选过滤主机 ID"},
-					"iata":           map[string]any{"type": "string", "description": "城市/机场 IATA 代码（如 PEK / SHA / CAN / HKG）"},
-					"isp":            map[string]any{"type": "string", "description": "运营商（如 CT/CU/CM/CERNET 或 ASN）"},
-					"family":         map[string]any{"type": "string", "enum": []string{"ipv4", "ipv6"}},
-					"all":            map[string]any{"type": "boolean", "description": "run 时设为 true 异步触发该源主机全量四网追踪"},
-					"limit":          map[string]any{"type": "integer", "description": "history 返回条数（默认 30，最大 100）"},
-					"ip":             map[string]any{"type": "string", "description": "人工地理位置标定目标 IPv4/IPv6"},
-					"location_text":  map[string]any{"type": "string", "description": "人工标定覆盖文字说明（≤120 字符）"},
-					"lat":            map[string]any{"type": "number", "description": "自定义纬度（内置 IATA 未收录时必填）"},
-					"lon":            map[string]any{"type": "number", "description": "自定义经度（内置 IATA 未收录时必填）"},
-					"config":         map[string]any{"type": "object", "description": "set_settings 的 TraceScheduleConfig 对象"},
-					"api_v4_token":   map[string]any{"type": "string", "description": "test_v4_token 可选测试 Token（留空测试已保存的加密 Token）"},
+					"source_host_id":                 map[string]any{"type": "string", "description": "观测源主机 ID。全球 history / run 必填，须同时有对端权限"},
+					"target_host_id":                 map[string]any{"type": "string", "minLength": 1, "description": "history / run 传入时查询或启动全球双向路由，须同传 source_host_id、family，不能与四网 iata、isp、all 混用"},
+					"global_config":                  globalTraceConfigSchema(),
+					"preview_public_egress_host_ids": traceEgressHostsSchema("仅 get_global_settings 可用。按完整草稿名单预览节点与链路，不写入、不探测。[] 预览全部关闭，省略使用当前名单。config 仍返回已保存版本。"),
+					"host_id":                        map[string]any{"type": "string", "description": "nodes_status 可选过滤主机 ID"},
+					"iata":                           map[string]any{"type": "string", "description": "城市/机场 IATA 代码（如 PEK / SHA / CAN / HKG）"},
+					"isp":                            map[string]any{"type": "string", "description": "运营商（如 CT/CU/CM/CERNET 或 ASN）"},
+					"family":                         map[string]any{"type": "string", "enum": []string{"ipv4", "ipv6"}},
+					"all":                            map[string]any{"type": "boolean", "description": "run 时设为 true 异步触发该源主机全量四网追踪"},
+					"limit":                          map[string]any{"type": "integer", "description": "history 返回条数（默认 30，最大 100）"},
+					"ip":                             map[string]any{"type": "string", "description": "人工地理位置标定目标 IPv4/IPv6"},
+					"location_text":                  map[string]any{"type": "string", "description": "人工标定覆盖文字说明（≤120 字符）"},
+					"lat":                            map[string]any{"type": "number", "description": "自定义纬度（内置 IATA 未收录时必填）"},
+					"lon":                            map[string]any{"type": "number", "description": "自定义经度（内置 IATA 未收录时必填）"},
+					"config":                         map[string]any{"type": "object", "description": "set_settings 的 TraceScheduleConfig 对象"},
+					"api_v4_token":                   map[string]any{"type": "string", "description": "test_v4_token 可选测试 Token（留空测试已保存的加密 Token）"},
 				},
 			},
 		},
@@ -270,25 +279,29 @@ func (s *Server) handleNetworkRelayManage(ctx context.Context, caller domain.Cal
 
 func (s *Server) handleNetworkTraceManage(ctx context.Context, caller domain.Caller, rawArgs json.RawMessage) (any, bool) {
 	var a struct {
-		Action       string                   `json:"action"`
-		SourceHostID string                   `json:"source_host_id"`
-		HostID       string                   `json:"host_id"`
-		IATA         string                   `json:"iata"`
-		ISP          string                   `json:"isp"`
-		Family       string                   `json:"family"`
-		TargetHostID json.RawMessage          `json:"target_host_id"`
-		GlobalConfig domain.GlobalTraceUpdate `json:"global_config"`
-		All          bool                     `json:"all"`
-		Limit        int                      `json:"limit"`
-		IP           string                   `json:"ip"`
-		LocationText string                   `json:"location_text"`
-		Lat          *float64                 `json:"lat"`
-		Lon          *float64                 `json:"lon"`
-		Config       json.RawMessage          `json:"config"`
-		APIV4Token   string                   `json:"api_v4_token"`
+		Action                     string                   `json:"action"`
+		SourceHostID               string                   `json:"source_host_id"`
+		HostID                     string                   `json:"host_id"`
+		IATA                       string                   `json:"iata"`
+		ISP                        string                   `json:"isp"`
+		Family                     string                   `json:"family"`
+		TargetHostID               json.RawMessage          `json:"target_host_id"`
+		GlobalConfig               domain.GlobalTraceUpdate `json:"global_config"`
+		PreviewPublicEgressHostIDs []string                 `json:"preview_public_egress_host_ids"`
+		All                        bool                     `json:"all"`
+		Limit                      int                      `json:"limit"`
+		IP                         string                   `json:"ip"`
+		LocationText               string                   `json:"location_text"`
+		Lat                        *float64                 `json:"lat"`
+		Lon                        *float64                 `json:"lon"`
+		Config                     json.RawMessage          `json:"config"`
+		APIV4Token                 string                   `json:"api_v4_token"`
 	}
 	if err := decodeMCPArgs(rawArgs, &a); err != nil {
 		return wrapErr(nil, err)
+	}
+	if a.PreviewPublicEgressHostIDs != nil && a.Action != "get_global_settings" {
+		return wrapErr(nil, errors.New("出口策略草稿仅用于 get_global_settings 预览"))
 	}
 	// 字段存在即明确选择全球双向路由。空值或混用四网参数不得误触源节点的四网全量追踪。
 	if a.TargetHostID != nil {
@@ -305,7 +318,7 @@ func (s *Server) handleNetworkTraceManage(ctx context.Context, caller domain.Cal
 	}
 	switch a.Action {
 	case "get_global_settings":
-		return wrapErr(s.svc.GetGlobalTraceSettings(ctx, caller))
+		return wrapErr(s.svc.PreviewGlobalTraceSettings(ctx, caller, a.PreviewPublicEgressHostIDs))
 	case "set_global_settings":
 		return wrapErr(s.svc.UpdateGlobalTraceSettings(ctx, caller, a.GlobalConfig))
 	case "list_latest":

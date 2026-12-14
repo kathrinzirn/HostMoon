@@ -115,10 +115,11 @@ type PublicTraceRoundDTO struct {
 }
 
 type PublicTraceDirectionDTO struct {
-	Status     string              `json:"status"`
-	HopCount   int                 `json:"hop_count"`
-	FinalRTTMs float64             `json:"final_rtt_ms"`
-	Hops       []PublicTraceHopDTO `json:"hops"`
+	Status           string              `json:"status"`
+	UsedPublicEgress bool                `json:"used_public_egress,omitempty"` // 仅标注实测终点类型，禁止回传入口、出口原址或端口
+	HopCount         int                 `json:"hop_count"`
+	FinalRTTMs       float64             `json:"final_rtt_ms"`
+	Hops             []PublicTraceHopDTO `json:"hops"`
 }
 
 // PublicTraceHopDTO 不复用 TraceHop，避免新增原始字段意外进入公开接口。

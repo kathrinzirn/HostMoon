@@ -18,27 +18,41 @@ import (
 
 // GlobalTraceUpdate 替换显式选择集，缺少字段与有意关闭、清空须严格区分。
 type GlobalTraceUpdate struct {
-	Revision      *int64                  `json:"revision"`
-	Enabled       *bool                   `json:"enabled"`
-	IntervalHours int                     `json:"interval_hours"`
-	Links         []model.GlobalTraceLink `json:"links"`
+	Revision            *int64                  `json:"revision"`
+	Enabled             *bool                   `json:"enabled"`
+	IntervalHours       int                     `json:"interval_hours"`
+	Links               []model.GlobalTraceLink `json:"links"`
+	PublicEgressHostIDs []string                `json:"public_egress_host_ids"` // 旧客户端省略时保留，显式 [] 才清空
+}
+
+// 出口只接受当前已认证的控制会话或同一安装实例的 IPv4 mTLS 实测。
+type traceEgressObserver interface {
+	RemoteIP(hostID string) string
+	RecentTraceIPv4Egress(hostID string) string
+	ProbeTraceIPv4Egress(ctx context.Context, hostID, gatewayAddr string) (string, error)
 }
 
 type GlobalTraceEndpoint struct {
 	Inbound         string `json:"inbound,omitempty"` // 入口和端口由与实际拨号相同的策略解析
-	Egress          string `json:"egress,omitempty"`  // 仅在线控制连接观测到的同族源 IP
+	Egress          string `json:"egress,omitempty"`
+	EgressSource    string `json:"egress_source,omitempty"` // control 或 probe
+	UsePublicEgress bool   `json:"use_public_egress,omitempty"`
+	EgressPort      int    `json:"egress_port,omitempty"`
 	NAT             bool   `json:"nat,omitempty"`
 	Mismatch        bool   `json:"mismatch,omitempty"`
 	Private         bool   `json:"private,omitempty"`
 	NativeIPv6      bool   `json:"native_ipv6,omitempty"`
 	Reason          string `json:"reason,omitempty"`
 	implicitPrivate bool
+	canProbeEgress  bool
 }
 
 type GlobalTraceNode struct {
 	ID     string              `json:"id"`
 	Name   string              `json:"name"`
 	IATA   string              `json:"iata,omitempty"`
+	Lat    float64             `json:"lat"`
+	Lon    float64             `json:"lon"`
 	Online bool                `json:"online"`
 	IPv4   GlobalTraceEndpoint `json:"ipv4"`
 	IPv6   GlobalTraceEndpoint `json:"ipv6"`
@@ -124,12 +138,19 @@ func globalTraceEndpoint(h model.Host, inbound, remote string, v6 bool) GlobalTr
 	// 比较已解析地址，避免把域名、IPv4 映射写法、异族或离线误判成出入口不同。
 	if addr, ok := parseAddrClean(remote); ok && addr.Is6() == v6 {
 		ep.Egress = addr.String()
+		ep.EgressSource = "control"
 		if entry, ok := parseAddrClean(inbound); ok && entry.Is6() == v6 {
 			ep.Mismatch = entry != addr
 		}
 	}
 	ep.NAT = ep.Mismatch || (inbound != "" && h.Inbound.AdvertisePort > 0 && h.Inbound.ListenPort > 0 &&
 		h.Inbound.AdvertisePort != h.Inbound.ListenPort)
+	// 纯出站节点没有可解析入口，仍可从登记的内网地址判断是否要展示 NAT 选项。
+	if !v6 && inbound == "" {
+		if addr, ok := parseAddrClean(h.Address); ok && addr.Is4() && (addr.IsPrivate() || prefixCGNAT.Contains(addr)) {
+			ep.NAT = true
+		}
+	}
 	if !v6 && len(h.Capabilities.IPv4Addrs) > 0 && !slices.ContainsFunc(h.Capabilities.IPv4Addrs, func(raw string) bool {
 		a, ok := parseAddrClean(strings.SplitN(raw, "/", 2)[0])
 		return ok && isPublicIPv4(a)
@@ -153,8 +174,8 @@ func globalTraceEndpoint(h model.Host, inbound, remote string, v6 bool) GlobalTr
 
 func (s *Service) globalTraceNode(ctx context.Context, h model.Host) GlobalTraceNode {
 	var remote string
-	if s.GW != nil {
-		remote = s.GW.RemoteIP(h.ID)
+	if s.traceEgress != nil {
+		remote = s.traceEgress.RemoteIP(h.ID)
 	}
 	// 每个目的节点只解析一次，再由 globalTraceDirectionIssue 对各方向分别校验源端。
 	sched := s.Sched
@@ -164,9 +185,53 @@ func (s *Service) globalTraceNode(ctx context.Context, h model.Host) GlobalTrace
 	endpoints, _ := sched.ResolveTransferEndpoints(ctx, model.Host{}, h)
 	v4, v6 := endpoints.FixedAddresses()
 	return GlobalTraceNode{
-		ID: h.ID, Name: h.Name, IATA: h.IATA, Online: s.Traces.TraceAgentOnline(h.ID),
+		ID: h.ID, Name: h.Name, IATA: h.IATA, Lat: h.Lat, Lon: h.Lon, Online: s.Traces.TraceAgentOnline(h.ID),
 		IPv4: globalTraceEndpoint(h, v4, remote, false),
 		IPv6: globalTraceEndpoint(h, v6, remote, true),
+	}
+}
+
+func publicTraceIPv4(raw string) string {
+	addr, err := netip.ParseAddr(raw)
+	if err != nil || !model.IsPublicTraceIPv4(addr) {
+		return ""
+	}
+	return addr.Unmap().String()
+}
+
+// 只标记追踪目的地。不得改写其他诊断、互测、传输使用的 Inbound 或将短期观测持久化为入口。
+func (s *Service) useTraceEgress(n *GlobalTraceNode, h model.Host, enabled bool) {
+	if !enabled {
+		return
+	}
+	ep := &n.IPv4
+	ep.UsePublicEgress = true
+	ep.Egress = publicTraceIPv4(ep.Egress)
+	if ep.Egress == "" {
+		ep.EgressSource = ""
+		if s.traceEgress != nil {
+			ep.Egress = publicTraceIPv4(s.traceEgress.RecentTraceIPv4Egress(h.ID))
+			if ep.Egress != "" {
+				ep.EgressSource = "probe"
+			}
+		}
+	}
+	entry, ok := parseAddrClean(ep.Inbound)
+	ep.Mismatch = ok && ep.Egress != "" && entry.String() != ep.Egress
+	// 出口只表示 NAT 边界。优先保留原追踪端口，无入站的纯出站节点用标准 TCP 443。
+	ep.EgressPort = h.Inbound.AdvertisePort
+	if ep.EgressPort == 0 {
+		ep.EgressPort = h.Inbound.ListenPort
+	}
+	if ep.EgressPort == 0 {
+		ep.EgressPort = 443
+	}
+	ep.Reason = ""
+	ep.canProbeEgress = nettrace.GlobalProbeCapabilityError(h, "ipv4") == nil
+	if ep.EgressPort < 1 || ep.EgressPort > 65535 {
+		ep.Reason = "公网出口追踪端口无效"
+	} else if ep.Egress == "" && !ep.canProbeEgress {
+		ep.Reason = "当前无公网 IPv4 出口，请检查节点的网络探测模块与 IPv4 出站能力"
 	}
 }
 
@@ -184,6 +249,10 @@ func globalTraceDirectionIssue(src model.Host, dst GlobalTraceNode, family strin
 	ep := dst.endpoint(family)
 	if ep.Reason != "" {
 		return dst.Name + " · " + ep.Reason
+	}
+	if family == "ipv4" && ep.UsePublicEgress {
+		// 无已知出口时，采集阶段才经 mTLS 实测。只读预览不发包。
+		return ""
 	}
 	if ep.implicitPrivate && !configured {
 		return dst.Name + " · 仅登记了内网地址，缺少反向入口"
@@ -211,6 +280,12 @@ func globalTraceCandidate(l model.GlobalTraceLink, a, b model.Host, na, nb Globa
 
 // GetGlobalTraceSettings 不创建互测目标，也不触发 TCP 探测。离线节点可预配置，上线后再采集。
 func (s *Service) GetGlobalTraceSettings(ctx context.Context, caller Caller) (GlobalTraceSettings, error) {
+	return s.PreviewGlobalTraceSettings(ctx, caller, nil)
+}
+
+// PreviewGlobalTraceSettings 保留 config 为已保存版本，仅按草稿重算节点与候选方向。
+// nil 使用现有名单，空数组预览关闭全部出口选项。与保存共用同一校验。
+func (s *Service) PreviewGlobalTraceSettings(ctx context.Context, caller Caller, publicEgressHostIDs []string) (GlobalTraceSettings, error) {
 	var out GlobalTraceSettings
 	if err := s.AuthorizeGlobal(caller, model.ScopeAdminFull); err != nil {
 		return out, err
@@ -246,6 +321,25 @@ func (s *Service) GetGlobalTraceSettings(ctx context.Context, caller Caller) (Gl
 	if ctx.Err() != nil {
 		return GlobalTraceSettings{}, ctx.Err()
 	}
+	ids := publicEgressHostIDs
+	if ids == nil {
+		ids = cfg.PublicEgressHostIDs
+	}
+	for _, id := range ids {
+		i, ok := index[id]
+		if !ok {
+			// 已退役的历史选项允许在同次编辑中移除，不能新增未纳管的节点。
+			if cfg.UsesPublicEgress(id) {
+				continue
+			}
+			return GlobalTraceSettings{}, fmt.Errorf("%w: 公网出口选项需要有效的纳管节点", ErrBadRequest)
+		}
+		ep := out.Nodes[i].IPv4
+		if !ep.NAT && !ep.Private && !ep.Mismatch && !cfg.UsesPublicEgress(id) {
+			return GlobalTraceSettings{}, fmt.Errorf("%w: 仅 NAT 或内网 IPv4 节点可开启反向追踪使用公网出口", ErrBadRequest)
+		}
+		s.useTraceEgress(&out.Nodes[i], members[i], true)
+	}
 	for l, origins := range links {
 		i, okA := index[l.A]
 		j, okB := index[l.B]
@@ -268,12 +362,19 @@ func (s *Service) UpdateGlobalTraceSettings(ctx context.Context, caller Caller, 
 	if req.Revision == nil || *req.Revision < 0 || req.Enabled == nil || req.Links == nil || req.IntervalHours < 1 || req.IntervalHours > 168 {
 		return zero, fmt.Errorf("%w: 需提供 revision、enabled、interval_hours（1–168）与 links，清空请传 []", ErrBadRequest)
 	}
-	view, err := s.GetGlobalTraceSettings(ctx, caller)
+	ids := slices.Clone(req.PublicEgressHostIDs)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	view, err := s.PreviewGlobalTraceSettings(ctx, caller, ids)
 	if err != nil {
 		return zero, err
 	}
 	if *req.Revision != view.Config.Revision {
 		return zero, fmt.Errorf("%w: %v", ErrConflict, storage.ErrGlobalTraceConflict)
+	}
+	previous := view.Config
+	if ids == nil {
+		ids = previous.PublicEgressHostIDs
 	}
 	// 保留暂时下线或缺失目标的原有选择，允许管理员批量移除。调度和手动执行均再次验证。
 	allowed := make(map[model.GlobalTraceLink]bool, len(view.Candidates))
@@ -284,7 +385,7 @@ func (s *Service) UpdateGlobalTraceSettings(ctx context.Context, caller Caller, 
 		allowed[l] = true
 	}
 	cfg := model.GlobalTraceConfig{Revision: *req.Revision, Enabled: *req.Enabled, IntervalHours: req.IntervalHours,
-		Links: make([]model.GlobalTraceLink, 0, len(req.Links))}
+		Links: make([]model.GlobalTraceLink, 0, len(req.Links)), PublicEgressHostIDs: ids}
 	for _, raw := range req.Links {
 		l := model.NewGlobalTraceLink(raw.A, raw.B, raw.Family)
 		if !l.Valid() || !allowed[l] {
@@ -301,7 +402,9 @@ func (s *Service) UpdateGlobalTraceSettings(ctx context.Context, caller Caller, 
 	view.Config, err = s.Meta.SaveGlobalTraceConfig(cfg)
 	if err == nil {
 		for l, job := range s.globalTraces.running {
-			if (job.scheduled && !cfg.Enabled) || !cfg.Contains(l) {
+			egressChanged := l.Family == "ipv4" && (previous.UsesPublicEgress(l.A) != cfg.UsesPublicEgress(l.A) ||
+				previous.UsesPublicEgress(l.B) != cfg.UsesPublicEgress(l.B))
+			if (job.scheduled && !cfg.Enabled) || !cfg.Contains(l) || egressChanged {
 				job.cancel()
 			}
 		}
@@ -315,6 +418,6 @@ func (s *Service) UpdateGlobalTraceSettings(ctx context.Context, caller Caller, 
 	}
 	s.InvalidatePublicProjectionOnly()
 	s.Meta.WriteAudit(caller.Actor, caller.SourceIP, "settings.global_trace", "global_trace",
-		fmt.Sprintf("revision=%d enabled=%v interval_hours=%d links=%d", view.Config.Revision, cfg.Enabled, cfg.IntervalHours, len(cfg.Links)), "ok")
+		fmt.Sprintf("revision=%d enabled=%v interval_hours=%d links=%d public_egress_hosts=%d", view.Config.Revision, cfg.Enabled, cfg.IntervalHours, len(cfg.Links), len(ids)), "ok")
 	return view, nil
 }

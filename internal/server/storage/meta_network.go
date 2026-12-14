@@ -232,6 +232,9 @@ func (s *MetaStore) migrateNetworkTraces() error {
 			updated_ms INTEGER NOT NULL DEFAULT 0
 		);`,
 		`INSERT OR IGNORE INTO global_trace_policy(id) VALUES(1);`,
+		`CREATE TABLE IF NOT EXISTS global_trace_public_egress (
+			host_id TEXT PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE
+		) WITHOUT ROWID;`,
 		`CREATE TABLE IF NOT EXISTS global_trace_links (
 			a TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
 			b TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,

@@ -14,6 +14,7 @@ type networkService struct {
 	Traces        *nettrace.Manager
 	probeConfigMu sync.Mutex
 	globalTraces  globalTraceState
+	traceEgress   traceEgressObserver
 
 	netOvMu     sync.RWMutex
 	netOvCache  map[string]cachedNetOverview
@@ -54,6 +55,7 @@ func (s *Service) initNetwork() {
 	var runner nettrace.AgentTraceRunner
 	if s.GW != nil {
 		runner = s.GW
+		s.traceEgress = s.GW
 	}
 	s.Traces = nettrace.NewManager(s.Meta, runner, s.Alerts)
 	s.netOvCache = make(map[string]cachedNetOverview)

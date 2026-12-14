@@ -114,21 +114,31 @@ func (g *Gateway) handleNetProbeBatch(stream net.Conn, as *AgentSession, payload
 // TriggerProbeNow 触发源 Agent 立即执行一次诊断探测（支持直连或经中继 C 会合）。
 func (g *Gateway) TriggerProbeNow(ctx context.Context, srcHostID string, req protocol.ProbeNowReq) (protocol.ProbeNowResp, error) {
 	g.mu.RLock()
-	as, ok := g.sessions[srcHostID]
+	as := g.sessions[srcHostID]
 	g.mu.RUnlock()
-	if !ok || as == nil || as.Session.IsClosed() {
+	return g.triggerProbeNow(ctx, as, req)
+}
+
+// 绑定选定的控制会话，避免重连后把旧请求发给新会话。
+func (g *Gateway) triggerProbeNow(ctx context.Context, as *AgentSession, req protocol.ProbeNowReq) (protocol.ProbeNowResp, error) {
+	if as == nil || as.Session == nil || as.Session.IsClosed() {
 		return protocol.ProbeNowResp{RequestID: req.RequestID, Error: "source agent offline"}, errors.New("source agent offline")
 	}
-	stream, err := as.Session.Open()
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+	}
+	stream, err := openLifecycleStream(ctx, as)
 	if err != nil {
 		return protocol.ProbeNowResp{RequestID: req.RequestID, Error: err.Error()}, err
 	}
 	defer stream.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		_ = stream.SetDeadline(dl)
-	} else {
-		_ = stream.SetDeadline(time.Now().Add(20 * time.Second))
+	if !g.currentSession(as) {
+		return protocol.ProbeNowResp{RequestID: req.RequestID, Error: "source agent session replaced"}, errors.New("source agent session replaced")
 	}
+	stop := context.AfterFunc(ctx, func() { _ = stream.SetDeadline(time.Now()) })
+	defer stop()
 	if err := protocol.WriteJSONFrame(stream, protocol.MsgProbeNowReq, req); err != nil {
 		return protocol.ProbeNowResp{RequestID: req.RequestID, Error: err.Error()}, err
 	}

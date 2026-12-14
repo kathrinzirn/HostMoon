@@ -93,6 +93,7 @@ type AgentSession struct {
 	ingest        *model.AgentIngestStats
 	// hm:if network
 	probeSchedule *model.ProbeSchedule
+	traceIPv4     traceIPv4Egress // 与 sessions 一起由 Gateway.mu 保护
 	// hm:end
 	PQAuthVerified    bool
 	PQIdentityPubB64  string
@@ -102,7 +103,7 @@ type AgentSession struct {
 	uninstallReceipts bool
 }
 
-// Gateway 是监听在 :18444 上的 HostMoon 原生 mTLS 网关，实现四协议 ALPN 分流。
+// Gateway 是监听在 :18444 上的 HostMoon 原生 mTLS 网关，按 ALPN 分流。
 type Gateway struct {
 	listenAddr string
 	auth       *pki.Authority
@@ -451,15 +452,23 @@ func (g *Gateway) getCallbacks() EventCallbacks {
 	return cb
 }
 
-func (g *Gateway) Start(ctx context.Context) error {
-	tlsCfg := g.auth.ServerTLSConfig(
-		[]string{protocol.ALPNControl, protocol.ALPNData, protocol.ALPNBootstrap, protocol.ALPNRelay},
+func (g *Gateway) serverTLSConfig() *tls.Config {
+	return g.auth.ServerTLSConfig(
+		[]string{
+			protocol.ALPNControl, protocol.ALPNData, protocol.ALPNBootstrap, protocol.ALPNRelay,
+			// hm:if network
+			protocol.ALPNProbe,
+			// hm:end
+		},
 		protocol.ALPNBootstrap,
 		func(id pki.PeerIdentity) error {
 			return g.meta.VerifyInstallationActive(id.HostID, id.InstallationID, id.CertSerial)
 		},
 	)
-	ln, err := tls.Listen("tcp", g.listenAddr, tlsCfg)
+}
+
+func (g *Gateway) Start(ctx context.Context) error {
+	ln, err := tls.Listen("tcp", g.listenAddr, g.serverTLSConfig())
 	if err != nil {
 		return fmt.Errorf("agent gateway listen %s: %w", g.listenAddr, err)
 	}
@@ -483,7 +492,7 @@ func (g *Gateway) Start(ctx context.Context) error {
 				}
 				continue
 			}
-			go g.handleConn(ctx, conn)
+			go g.handleConn(ctx, conn, time.Now())
 		}
 	}()
 	return nil
@@ -663,7 +672,7 @@ func (g *Gateway) BroadcastConfigRefresh() {
 	}
 }
 
-func (g *Gateway) handleConn(ctx context.Context, raw net.Conn) {
+func (g *Gateway) handleConn(ctx context.Context, raw net.Conn, acceptedAt time.Time) {
 	beforeHandshake := g.kickEpoch.Load()
 	tc, ok := raw.(*tls.Conn)
 	if !ok {
@@ -685,6 +694,10 @@ func (g *Gateway) handleConn(ctx context.Context, raw net.Conn) {
 	switch cs.NegotiatedProtocol {
 	case protocol.ALPNBootstrap:
 		g.handleBootstrap(tc)
+	// hm:if network
+	case protocol.ALPNProbe:
+		g.handleTraceIPv4Echo(tc, cs, acceptedAt)
+	// hm:end
 	case protocol.ALPNControl:
 		if len(cs.PeerCertificates) == 0 {
 			_ = tc.Close()

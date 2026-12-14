@@ -1,5 +1,27 @@
 import type { TraceHopItem } from '../components/TraceRouteDrawer';
-import type { GlobalTraceNode } from './networkGlobalTrace';
+import type { GlobalTraceFamily, GlobalTraceNode } from './networkGlobalTrace';
+
+export interface TraceLink {
+  sourceHostId: string;
+  targetHostId: string;
+  family: GlobalTraceFamily;
+}
+
+interface ObservedLine {
+  target_host_id?: string;
+  route_mode?: string;
+  relay_host_id?: string;
+  family?: string;
+}
+
+// 保留当前观测方向。反向配置的直连目标、已停用地址族的历史均由服务端按主机对查询。
+export function traceLinkForTarget(sourceHostId: string, line?: ObservedLine | null, selection?: TraceLink | null): TraceLink | null {
+  const targetHostId = line?.target_host_id;
+  if (!sourceHostId || !targetHostId || sourceHostId === targetHostId ||
+      (line.route_mode && line.route_mode !== 'direct') || line.relay_host_id) return null;
+  if (selection?.sourceHostId === sourceHostId && selection.targetHostId === targetHostId) return selection;
+  return { sourceHostId, targetHostId, family: line.family === 'ipv6' ? 'ipv6' : 'ipv4' };
+}
 
 export type TraceDirectionStatus = 'reached' | 'partial' | 'timeout' | 'failed' | 'unavailable' | 'observed';
 
@@ -12,6 +34,7 @@ export interface TraceDirection {
   target_addr?: string;
   target_port?: number;
   resolved_ip?: string;
+  used_public_egress?: boolean;
 }
 
 export interface TraceRound {
@@ -43,6 +66,19 @@ export const traceStatusText: Record<TraceDirectionStatus, string> = {
   unavailable: '方向不可用',
   observed: '已采集',
 };
+
+// 历史只按本轮的实际目标解释。当前出口设置可能已变更，游客也只需要方向和响应语义。
+export function traceEgressNotice(round: TraceRound | undefined, family: GlobalTraceFamily) {
+  if (family !== 'ipv4' || !round) return '';
+  const directions = [
+    { name: '去程', data: round.forward },
+    { name: '回程', data: round.reverse },
+  ].filter(d => d.data?.used_public_egress);
+  if (!directions.length) return '';
+  const names = directions.map(d => d.name).join('和');
+  const result = directions.every(d => d.data?.status === 'reached') ? '响应来自公网出口' : '以公网出口为追踪目标';
+  return `${names}${result}，不能确认内网主机可达。`;
+}
 
 // 同一 TTL 的多个 ASN 属于并列响应，不应串成连续跳点或按响应先后判为路径不同。
 export function observedASPath(direction: TraceDirection) {

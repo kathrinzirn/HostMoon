@@ -526,7 +526,16 @@ func (s *Servers) handleGlobalTraceSettings(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
-		view, err := s.svc.GetGlobalTraceSettings(r.Context(), caller)
+		q := r.URL.Query()
+		var preview []string
+		if q.Has("preview") || q.Has("public_egress_host_id") {
+			if q.Get("preview") != "1" || len(q["preview"]) != 1 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "预览出口策略请指定 preview=1"})
+				return
+			}
+			preview = append([]string{}, q["public_egress_host_id"]...)
+		}
+		view, err := s.svc.PreviewGlobalTraceSettings(r.Context(), caller, preview)
 		writeResult(w, view, err)
 	case http.MethodPut:
 		var req domain.GlobalTraceUpdate

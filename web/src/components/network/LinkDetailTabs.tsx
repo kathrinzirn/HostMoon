@@ -1,26 +1,33 @@
 import { SegmentedControl } from '../SegmentedControl';
 
+export type LinkDetailView = 'latency' | 'trace' | 'bandwidth';
+
 interface LinkDetailTabsProps {
-  view: 'latency' | 'bandwidth';
+  view: LinkDetailView;
   chart: 'trend' | 'histogram';
+  hasTrace: boolean;
   hasBandwidth: boolean;
-  onViewChange: (view: 'latency' | 'bandwidth') => void;
+  onViewChange: (view: LinkDetailView) => void;
   onChartChange: (chart: 'trend' | 'histogram') => void;
 }
 
-export function LinkDetailTabs({ view, chart, hasBandwidth, onViewChange, onChartChange }: LinkDetailTabsProps) {
+export function LinkDetailTabs({ view, chart, hasTrace, hasBandwidth, onViewChange, onChartChange }: LinkDetailTabsProps) {
   return (
     <SegmentedControl
       size="xs"
+      scrollable
+      className={hasTrace ? '@max-[460px]/link:w-full @max-[460px]/link:[&_.hm-seg-track]:w-full @max-[460px]/link:[&_.hm-seg-option]:grow @max-[315px]/link:[&_.hm-seg-option]:!px-1.5' : ''}
       aria-label="链路详情视图"
-      value={hasBandwidth && view === 'bandwidth' ? 'bandwidth' : chart}
+      value={view === 'latency' ? chart : view}
       onChange={next => {
-        onViewChange(next === 'bandwidth' ? 'bandwidth' : 'latency');
-        if (next !== 'bandwidth') onChartChange(next);
+        if (next === 'trace' || next === 'bandwidth') return onViewChange(next);
+        onViewChange('latency');
+        onChartChange(next);
       }}
       options={[
         { value: 'trend', label: '延迟与丢包' },
         { value: 'histogram', label: '直方图' },
+        ...(hasTrace ? [{ value: 'trace' as const, label: '双向路由' }] : []),
         ...(hasBandwidth ? [{ value: 'bandwidth' as const, label: '带宽测量' }] : []),
       ]}
     />

@@ -12,11 +12,15 @@ var ErrGlobalTraceConflict = errors.New("双向路由配置已更新，请重新
 
 // GetGlobalTraceConfig 在同一个读取快照中取得版本及所选链路，空配置也有一行策略。
 func (s *MetaStore) GetGlobalTraceConfig() (model.GlobalTraceConfig, error) {
-	cfg := model.GlobalTraceConfig{Links: []model.GlobalTraceLink{}}
-	rows, err := s.ro().Query(`SELECT p.revision,p.enabled,p.interval_hours,p.updated_ms,
-		coalesce(l.a,''),coalesce(l.b,''),coalesce(l.family,'')
-		FROM global_trace_policy p LEFT JOIN global_trace_links l ON true
-		WHERE p.id=1 ORDER BY l.a,l.b,l.family`)
+	cfg := model.GlobalTraceConfig{Links: []model.GlobalTraceLink{}, PublicEgressHostIDs: []string{}}
+	// 两份独立选择集共用同一配置版本，避免将每个出口节点与全部链路做笛卡尔积。
+	rows, err := s.ro().Query(`WITH selections(a,b,family,host_id) AS (
+			SELECT a,b,family,'' FROM global_trace_links UNION ALL
+			SELECT '','','',host_id FROM global_trace_public_egress
+		) SELECT p.revision,p.enabled,p.interval_hours,p.updated_ms,
+		coalesce(l.a,''),coalesce(l.b,''),coalesce(l.family,''),coalesce(l.host_id,'')
+		FROM global_trace_policy p LEFT JOIN selections l ON true
+		WHERE p.id=1 ORDER BY l.a,l.b,l.family,l.host_id`)
 	if err != nil {
 		return cfg, err
 	}
@@ -24,7 +28,8 @@ func (s *MetaStore) GetGlobalTraceConfig() (model.GlobalTraceConfig, error) {
 	for rows.Next() {
 		var updated int64
 		var l model.GlobalTraceLink
-		if err := rows.Scan(&cfg.Revision, &cfg.Enabled, &cfg.IntervalHours, &updated, &l.A, &l.B, &l.Family); err != nil {
+		var hostID string
+		if err := rows.Scan(&cfg.Revision, &cfg.Enabled, &cfg.IntervalHours, &updated, &l.A, &l.B, &l.Family, &hostID); err != nil {
 			return cfg, err
 		}
 		if updated > 0 {
@@ -32,6 +37,9 @@ func (s *MetaStore) GetGlobalTraceConfig() (model.GlobalTraceConfig, error) {
 		}
 		if l.A != "" {
 			cfg.Links = append(cfg.Links, l)
+		}
+		if hostID != "" {
+			cfg.PublicEgressHostIDs = append(cfg.PublicEgressHostIDs, hostID)
 		}
 	}
 	return cfg, rows.Err()
@@ -72,6 +80,14 @@ func (s *MetaStore) SaveGlobalTraceConfig(cfg model.GlobalTraceConfig) (model.Gl
 			return zero, err
 		}
 	}
+	if _, err := tx.Exec(`DELETE FROM global_trace_public_egress`); err != nil {
+		return zero, err
+	}
+	for _, id := range cfg.PublicEgressHostIDs {
+		if _, err := tx.Exec(`INSERT INTO global_trace_public_egress(host_id) VALUES(?)`, id); err != nil {
+			return zero, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return zero, err
 	}
@@ -84,6 +100,8 @@ type GlobalTracePolicy struct {
 	Enabled       bool
 	IntervalHours int
 	LastMS        int64
+	PublicEgressA bool
+	PublicEgressB bool
 }
 
 // GlobalTracePolicyForLink 在任务登记前以主键复核选择、间隔和最近一轮，防止候选列表被手动运行或并发更新抢先。
@@ -91,8 +109,10 @@ func (s *MetaStore) GlobalTracePolicyForLink(l model.GlobalTraceLink) (GlobalTra
 	var p GlobalTracePolicy
 	err := s.ro().QueryRow(`SELECT enabled,interval_hours,
 		EXISTS(SELECT 1 FROM global_trace_links WHERE a=?1 AND b=?2 AND family=?3),
+		EXISTS(SELECT 1 FROM global_trace_public_egress WHERE host_id=?1 AND ?3='ipv4'),
+		EXISTS(SELECT 1 FROM global_trace_public_egress WHERE host_id=?2 AND ?3='ipv4'),
 		COALESCE((SELECT collected_ms FROM global_trace_history WHERE a=?1 AND b=?2 AND family=?3 ORDER BY collected_ms DESC LIMIT 1),0)
-		FROM global_trace_policy WHERE id=1`, l.A, l.B, l.Family).Scan(&p.Enabled, &p.IntervalHours, &p.Selected, &p.LastMS)
+		FROM global_trace_policy WHERE id=1`, l.A, l.B, l.Family).Scan(&p.Enabled, &p.IntervalHours, &p.Selected, &p.PublicEgressA, &p.PublicEgressB, &p.LastMS)
 	return p, err
 }
 

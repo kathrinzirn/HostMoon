@@ -2,23 +2,31 @@
 
 [简体中文](NETWORK-TRACES.md) · English
 
-Global Network runs two independent TCP traces for each selected direct link. The four China networks keep their one-way traces from a monitoring node to a carrier target. Upgrades start with an empty global selection, scheduling off and both public hop views off. Existing probes, China schedules and published host lists stay in place.
+Global Network runs an independent TCP trace in each available direction on a selected direct link. The four China networks keep their one-way traces from a monitoring node to a carrier target. A fresh installation starts with an empty selection. Scheduling, public egress tracing and both visitor hop views are off by default. Upgrades preserve existing selections, probes, schedules and published host lists.
 
 ## Select links around one node
 
 1. Open **Settings → Network and routing → Global Network** (系统设置 → 网络与路由 → 全球网络). Select a central node under 全球网络双向路由. From an individual link, use **全球网络 → 链路详情 → 双向路由 → 配置链路** to put that peer first.
-2. Choose IPv4 or IPv6 and select peers. Search by name, IATA code or address. Select all applies only to eligible peers for the current node, family and filter. Selections persist across nodes and families.
-3. Check the list. To trace links around A only, keep A ↔ B and A ↔ C and remove B ↔ C. Reverse entries and probe protocols for the same pair and family share one selection. New hosts do not join automatically.
+2. Choose IPv4 or IPv6 in the menu on the right. Click a line on the globe to add a link. Click it again to remove it. Click a node to change the center, or pick a host from the menu for a shared location. Use the peer list for missing or overlapping coordinates, or when the globe is unavailable. The menu moves below the globe on narrow screens.
+3. Search by name, IATA code or address. Select all applies only to eligible peers for the current node, family and filter. Selections persist across nodes and families. Review the full list under **全部已选**. To trace links around A only, keep A ↔ B and A ↔ C and remove B ↔ C. Reverse entries and probe protocols for the same pair and family share one selection. The estimate counts available directions. New hosts do not join automatically.
 4. Leave scheduling off for manual traces or set an interval of 1–168 hours. The default is 24 hours. Select **保存双向路由**. If another admin updated the configuration, reload it and merge your edits.
-5. Select **立即追踪** in the link details. Results refresh when collection completes. Pick a timestamp to view both directions from one round. On a phone, switch between the two directions.
+5. In link details, choose **双向路由** between the histogram and bandwidth tabs. Switch between **IPv4** and **IPv6** to load each family's history, then select **立即追踪** to start a new round. Pick a timestamp to compare both directions side by side or switch between them in a narrow panel. Changing the family never starts a trace.
 
 Candidates come from enabled direct probes between managed nodes. If the only targets are external, relayed or use another family, check the direct mesh under 探测目标. Each originating Agent needs the network probe module and a trace backend for that family. Both Agents must be online and out of maintenance. When only one direction has a usable origin and ingress, that direction can still collect a result.
 
 The server checks for due links every 30 seconds. A newly scheduled link without history runs on the next available pass. At most four pairs run concurrently, with two pairs per node. Manual and scheduled traces share the latest sample time. Turning off the schedule preserves manual access. Deselecting a link stops tracing and withdraws public access to its details. Admin history remains subject to retention. Hop limit, probes per hop and retention follow the China trace settings.
 
+## Trace back to a NAT egress
+
+Choose the NAT or private node as the center, select IPv4 and turn on **反向路由追踪使用公网出口**. Review the updated directions and save. The option applies to one host, even with no links selected. For a NAT node A and peer B, enabling it for A directs B → A toward A's public IPv4 egress. A → B still follows B's configuration. Switching the displayed origin only swaps the views. IPv6, China traces, normal probes, port mappings and access controls are unchanged.
+
+The gateway first uses the public IPv4 address of the current authenticated control connection. If the control connection uses IPv6, the Agent opens a separate IPv4 mTLS probe to the configured HostMoon gateway at collection time. The gateway must accept IPv4 and see the actual TCP source address. A successful observation can be reused for one minute within the same control session. Settings previews and history queries never start a probe. If no verified public address is available, the affected direction is unavailable and the other can still run.
+
+The trace uses the advertised TCP port, then the local listener port, or TCP 443 if neither is set. A reply from the public egress does not establish reachability of the private host. With multiple uplinks or a layer 4 proxy, the path to the gateway can use a different egress from the path to a peer. Disabling the option restores ingress targeting. Historical records keep their original endpoint type.
+
 ## Read the results
 
-- **Ingress and egress.** Each direction targets the peer's advertised ingress and mapped TCP port for the selected family. Egress is the source address observed on the Agent's current control connection. NAT, dual-stack hosts and policy routing can produce a different egress for application traffic. Missing observations for that family appear as unknown. Check both the local listener and external port mapping.
+- **Ingress and egress.** The default target is the peer's advertised ingress and mapped TCP port for the selected family. Egress is the source address observed by the gateway for that family. Missing observations appear as unknown. Check both the local listener and external port mapping.
 - **Private addresses and native IPv6.** When no mapping is advertised, a private address is used only if an existing direct probe already targets that host in that direction. For an external NAT path, check the host’s mapped address and port. If only private IPv4 is registered and no explicit mapping is set, a native IPv6 endpoint can be used when the only public IPv6 interface address matches the Agent’s control connection and the actual IPv6 listener matches the local port. Reachability still depends on the network.
 - **Responses.** The destination can reply with a TCP refusal. An asterisk means that a hop did not reply. Later hops may still respond. Multiple addresses at one TTL represent distinct replies.
 - **Differences.** The RTT difference is reverse RTT minus forward RTT. Both values measure round trips. The comparison aligns the observed AS sequences to the same direction and skips unknown segments. Matching sequences cannot establish exact hop symmetry.

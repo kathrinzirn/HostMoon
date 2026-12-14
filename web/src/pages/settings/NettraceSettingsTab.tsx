@@ -199,6 +199,8 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
   if (section === 'global') {
     return (
       <div className="space-y-4 text-xs">
+        <GlobalTraceSettings initialSourceId={selectedHost?.id || autoHost?.id} />
+
         {/* 平台默认观测源（管理端与游客端全球网络共享；留空时默认自动优先 PEK） */}
         <div className="hm-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
@@ -242,8 +244,6 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
             />
           </div>
         </div>
-
-        <GlobalTraceSettings initialSourceId={selectedHost?.id || autoHost?.id} />
 
         {/* 网络降级研判灵敏度（3 档可调：高灵敏 / 中档[默认] / 低灵敏） */}
         <div className="hm-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">

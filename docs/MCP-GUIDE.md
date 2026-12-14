@@ -70,10 +70,12 @@
 
 **[全球网络双向路由](NETWORK-TRACES.md)** 使用 `network_trace_manage`。两个方向均由各自的 Agent 执行 TCP 追踪。
 
-1. 用 `get_global_settings` 读取 `config`、`nodes`、`candidates`。节点分地址族列出入口、控制端观测出口和 NAT 提示。`private` 标识内网入口，`native_ipv6` 标识已核对网卡、控制连接与监听的原生 IPv6 入口。候选的 `reason` 表示不可新选，`warning` 表示只有一个方向可测。
-2. 用 `set_global_settings` 提交完整 `global_config`，包括当前 `revision`、定时开关 `enabled`、间隔 `interval_hours`（1–168）及 `links`。每项填写主机 ID `a`、`b` 和 `family`（`ipv4` 或 `ipv6`）。例如只保留一个中心的链路，筛选所有包含该主机 ID 的可用候选，去掉提示字段后提交。提交 `enabled=false` 和 `links=[]` 可清空。版本冲突须重读。
-3. 对已选链路，用 `run` 同时指定 `source_host_id`、`target_host_id`、`family`。调用方须有两端的运维权限。收到 `accepted` 后，以相同参数调用 `history` 查询 `running` 和 `items`，默认 30 轮，`limit` 最多 100。每轮按所选源返回 `forward` 和 `reverse`。四网查询和采集沿用 `iata`、`isp`，不要与 `target_host_id` 混用。
-4. 全局管理员通过 `system_settings_manage` 的 `get_public_portal` 读取版本，再用 `set_public_portal` 提交 `payload.projection_version` 与 `show_china_traces`、`show_global_traces` 中需要更新的字段。开关默认关闭。游客查询通过 `public_portal_query` 的 `network` 取得 `trace_enabled`，再用 `network_traces` 和 `source_public_id`、`public_target_id` 读取最多 20 轮只读历史。IPv4 仅保留前两段，IPv6 仅保留前 32 位，主机名及内网地址隐藏。
+1. 用 `get_global_settings` 读取 `config`、`nodes`、`candidates`。地球用 `lat`、`lon` 定位节点，用 `a`、`b` 和 `family` 区分连线。候选的 `reason` 表示不可新选，`warning` 表示只有一个方向可测。`private` 表示内网入口，`native_ipv6` 表示已核对网卡、控制连接和监听的原生 IPv6 入口。
+2. 在 `get_global_settings` 传可选参数 `preview_public_egress_host_ids`，按完整草稿名单预览公网出口策略。`[]` 预览全关，省略使用已保存名单。预览仅更新响应中的 `nodes` 和 `candidates`，`config` 仍返回已保存版本。预览和查历史均不发起探测。
+3. 用 `set_global_settings` 提交 `global_config`，包括当前 `revision`、定时开关 `enabled`、间隔 `interval_hours`（1–168）和完整的 `links` 数组。每项只需主机 ID `a`、`b` 和 `family`（`ipv4` 或 `ipv6`）。`enabled=false` 和 `links=[]` 可清空选择。版本冲突时重新读取。可同时指定 `global_config.public_egress_host_ids` 作为开启反向公网出口追踪的完整 NAT 节点名单，省略保留，`[]` 全关。可单独开启出口选项，保持已有链路和定时策略不变。
+4. 对已选链路，用 `run` 同时指定 `source_host_id`、`target_host_id`、`family`。调用方须有两端的运维权限。收到 `accepted` 后，以相同参数调用 `history` 查询 `running` 和 `items`，默认 30 轮，`limit` 最多 100。每轮按所选源返回 `forward` 和 `reverse`。四网查询和采集沿用 `iata`、`isp`，不要与 `target_host_id` 混用。
+5. 目的节点的 `ipv4.use_public_egress` 表示已开启该选项，`egress_port` 是追踪端口。`egress_source` 为 `control`（IPv4 控制连接）或 `probe`（独立 IPv4 mTLS 回连）。`egress` 未知时，采集阶段再观测。IPv6 和普通互测不受影响。管理端和游客端历史的 `used_public_egress` 表示该方向实测目标是公网出口，不能据此判断内网主机可达。游客响应不含原始地址、端口和出口设置。
+6. 全局管理员通过 `system_settings_manage` 的 `get_public_portal` 读取版本，再用 `set_public_portal` 提交 `payload.projection_version` 与 `show_china_traces`、`show_global_traces` 中需要更新的字段。开关默认关闭。游客查询通过 `public_portal_query` 的 `network` 取得 `trace_enabled`，再用 `network_traces` 和 `source_public_id`、`public_target_id` 读取最多 20 轮只读历史。IPv4 仅保留前两段，IPv6 仅保留前 32 位，主机名及内网地址隐藏。
 
 <!-- hm:end -->
 ### 指标、存储与备份

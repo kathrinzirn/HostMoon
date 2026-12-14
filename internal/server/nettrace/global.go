@@ -14,6 +14,14 @@ import (
 // GlobalTraceCapabilityError 只检查源节点的配置和已上报能力，连接状态在实际下发前检查。
 func GlobalTraceCapabilityError(host model.Host, family string) error {
 	family = strings.ToLower(strings.TrimSpace(family))
+	if err := GlobalProbeCapabilityError(host, family); err != nil {
+		return err
+	}
+	return traceBackendError(host, family)
+}
+
+// GlobalProbeCapabilityError 验证网络模块和出站协议栈。出口回连只用 TLS，不要求支持逐跳探测。
+func GlobalProbeCapabilityError(host model.Host, family string) error {
 	if family != "ipv4" && family != "ipv6" {
 		return errors.New("路由追踪地址族必须为 ipv4 或 ipv6")
 	}
@@ -30,7 +38,7 @@ func GlobalTraceCapabilityError(host model.Host, family string) error {
 	if hostMissingFamily(host, family) {
 		return fmt.Errorf("源节点当前无 %s 网络", strings.ToUpper(family))
 	}
-	return traceBackendError(host, family)
+	return nil
 }
 
 // TraceAgentOnline 根据网关当前的连接状态判断能否向源节点下发追踪请求。

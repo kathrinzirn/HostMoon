@@ -190,7 +190,9 @@ func publicGlobalTraceDirection(d model.GlobalTraceDirection) model.PublicTraceD
 	default:
 		status = "unavailable"
 	}
-	return publicTraceDirection(status, d.HopCount, d.FinalRTTMs, d.Hops)
+	out := publicTraceDirection(status, d.HopCount, d.FinalRTTMs, d.Hops)
+	out.UsedPublicEgress = d.UsedPublicEgress
+	return out
 }
 
 func publicTraceDirection(status string, count int, finalRTT float64, hops []model.TraceHop) model.PublicTraceDirectionDTO {

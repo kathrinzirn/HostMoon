@@ -4,7 +4,8 @@ import { validProbeAddress } from '../utils/chinaTargets';
 import { chinaCity, chinaCityFromName } from '../utils/chinaCities';
 import { GlobePlaybackButton } from '../components/GlobePlaybackButton';
 import { GlobalMapToolbar, GlobeToolbar } from '../components/GlobeToolbar';
-import { LinkDetailTabs } from '../components/network/LinkDetailTabs';
+import { LinkDetailTabs, type LinkDetailView } from '../components/network/LinkDetailTabs';
+import { traceLinkForTarget, type TraceLink } from '../utils/networkTraceHistory';
 import { GlobalGlobeStage } from '../components/GlobalGlobeStage';
 import { GroupedSourceDock, NetworkSourcePill } from '../components/GroupedSourceDock';
 import { MeshSyncForm } from '../components/MeshSyncForm';
@@ -14,7 +15,6 @@ import { lazyWithRetry as lazy } from '../components/ErrorBoundary';
 import {
   Activity,
   Waypoints,
-  Route,
   Plus,
   Pencil,
   Trash2,
@@ -194,8 +194,8 @@ const PinnedHistogramSection = lazy(() =>
     default: m.PinnedHistogramSection,
   }))
 );
-const RouteHistoryDrawer = lazy(() =>
-  import('../components/network/RouteHistoryDrawer').then((m) => ({ default: m.RouteHistoryDrawer }))
+const GlobalRoutePanel = lazy(() =>
+  import('../components/network/RouteHistoryDrawer').then((m) => ({ default: m.GlobalRoutePanel }))
 );
 const TraceRouteDrawer = lazy(() =>
   import('../components/TraceRouteDrawer').then((m) => ({ default: m.TraceRouteDrawer }))
@@ -1211,9 +1211,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   }, []);
 
   // 中国四网 NextTrace 路由追踪最新记录与详情弹窗状态
-  const [globalTrace, setGlobalTrace] = useState<{
-    sourceHostId: string; sourceName: string; targetHostId: string; targetName: string; family: 'ipv4' | 'ipv6';
-  } | null>(null);
   const [traceDrawerTarget, setTraceDrawerTarget] = useState<TraceRouteDrawerTarget | null>(null);
 
   const metricLabel: 'P50' | 'P95' | 'MAX' = metricStat === 'p50' ? 'P50' : metricStat === 'max' ? 'MAX' : 'P95';
@@ -1249,7 +1246,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   // 全球网络目标详情状态 + 地球当前聚焦城市（驱动「代表节点」卡片） + 跨源临时固定对比状态
   const [geoInspect, setGeoInspect] = useState<GeoInspectState | null>(null);
   const [geoPanelOpen, setGeoPanelOpen] = useState(false);
-  const [geoDetailView, setGeoDetailView] = useState<'latency' | 'bandwidth'>('latency');
+  const [preferredGeoDetailView, setGeoDetailView] = useState<LinkDetailView>('latency');
+  const [traceSelection, setTraceSelection] = useState<TraceLink | null>(null);
   const lastGeoTargetPrefRef = useRef<{
     targetHostId: string;
     targetName: string;
@@ -1500,6 +1498,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       setGeoInspect(null);
       setGeoPanelOpen(false);
       setGeoDetailView('latency');
+      setTraceSelection(null);
     }
     prevSrcRef.current = srcHostId;
   }, [srcHostId]);
@@ -2806,6 +2805,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const selectObservationLine = useCallback((line: any) => {
     setGeoPanelOpen(true);
     setGeoInspect(inspectGeoLine(line));
+    setTraceSelection(null);
     setLockSourceNonce(n => n + 1);
     setGeoFocusRegion('GLOBAL');
   }, []);
@@ -4171,56 +4171,52 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   );
   const targetErrorHint = targetError && <p role="alert" className="text-xs text-hm-error break-words">{targetError}</p>;
 
+  const activeTrace = traceLinkForTarget(srcHostId, geoActiveTarget, traceSelection);
+  const geoDetailView = (preferredGeoDetailView === 'trace' && !activeTrace) ||
+    (preferredGeoDetailView === 'bandwidth' && !activeGeoBwContext) ? 'latency' : preferredGeoDetailView;
   const geoDetailPanel = subTab === 'global' && geoPanelOpen && geoInspect && geoActiveTarget && geoSummary && (
-    <div onPointerDownCapture={holdObservationView} onKeyDownCapture={holdObservationView} className="space-y-2">
+    <div onPointerDownCapture={holdObservationView} onKeyDownCapture={holdObservationView} className="@container/link space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <LinkDetailTabs view={geoDetailView} chart={geoDetailChartTab} hasBandwidth={Boolean(activeGeoBwContext)}
+        <LinkDetailTabs view={geoDetailView} chart={geoDetailChartTab} hasTrace={!!activeTrace} hasBandwidth={!!activeGeoBwContext}
           onViewChange={setGeoDetailView} onChartChange={setGeoDetailChartTab} />
-        <div className="flex flex-wrap items-center gap-2">
-          {activeGeoBwContext && geoActiveTarget.route_mode !== 'relay' && !geoActiveTarget.relay_host_id && (
-            <GlassButton
-              size="sm"
-              icon={<Route />}
-              iconPosition="start"
-              title="查看双向逐跳路由、采集历史与链路配置"
-              className="text-hm-accent"
-              onClick={() => setGlobalTrace({
-                sourceHostId: srcHostId,
-                sourceName: currentSourceName,
-                targetHostId: geoActiveTarget.target_host_id,
-                targetName: hostNameMap.get(geoActiveTarget.target_host_id) || cleanTargetName(geoActiveTarget.target_name),
-                family: geoActiveTarget.family === 'ipv6' ? 'ipv6' : 'ipv4',
-              })}
-            >
-              双向路由
-            </GlassButton>
-          )}
-          {geoDetailView === 'latency' && (
-            <GlassButton
-              size="sm"
-              material={isActiveGeoLatencyPinned ? 'tinted' : 'clear'}
-              onClick={togglePinCurrentGeoLatency}
-              aria-pressed={isActiveGeoLatencyPinned}
-              icon={<Pin className={isActiveGeoLatencyPinned ? 'fill-current' : ''} />}
-              iconPosition="start"
-              className={
-                isActiveGeoLatencyPinned
-                  ? '!px-3 text-xs hm-primary'
-                  : '!px-3 text-xs'
-              }
-              title={
-                isActiveGeoLatencyPinned
-                  ? '已临时固定此延迟趋势面板（切源后保留对比）· 点击取消固定'
-                  : '临时固定此延迟趋势面板（切换观测源/目标/协议栈后保留，支持跨源同屏叠加对比）'
-              }
-            >
-              {isActiveGeoLatencyPinned ? '已固定趋势' : '固定趋势'}
-            </GlassButton>
-          )}
-        </div>
+        {geoDetailView === 'trace' && activeTrace && (
+          <div className="flex items-center justify-between gap-2 @max-[460px]/link:w-full">
+            <span className="text-[11px] text-[var(--hm-muted)]">TCP 直连</span>
+            <SegmentedControl<TraceLink['family']>
+              size="xs" mono aria-label="双向路由协议栈" value={activeTrace.family}
+              onChange={family => setTraceSelection({ ...activeTrace, family })}
+              options={[
+                { value: 'ipv4', label: 'IPv4', title: '查看 IPv4 双向路由和采集历史' },
+                { value: 'ipv6', label: 'IPv6', title: '查看 IPv6 双向路由和采集历史' },
+              ]}
+            />
+          </div>
+        )}
+        {geoDetailView === 'latency' && (
+          <GlassButton
+            size="sm"
+            material={isActiveGeoLatencyPinned ? 'tinted' : 'clear'}
+            onClick={togglePinCurrentGeoLatency}
+            aria-pressed={isActiveGeoLatencyPinned}
+            icon={<Pin className={isActiveGeoLatencyPinned ? 'fill-current' : ''} />}
+            iconPosition="start"
+            className={
+              isActiveGeoLatencyPinned
+                ? '!px-3 text-xs hm-primary'
+                : '!px-3 text-xs'
+            }
+            title={
+              isActiveGeoLatencyPinned
+                ? '已临时固定此延迟趋势面板（切源后保留对比）· 点击取消固定'
+                : '临时固定此延迟趋势面板（切换观测源/目标/协议栈后保留，支持跨源同屏叠加对比）'
+            }
+          >
+            {isActiveGeoLatencyPinned ? '已固定趋势' : '固定趋势'}
+          </GlassButton>
+        )}
       </div>
       <div
-        hidden={geoDetailView === 'bandwidth' && Boolean(activeGeoBwContext)}
+        hidden={geoDetailView !== 'latency'}
         className={`hm-card-subtle p-3 space-y-3 transition-all ${
           isActiveGeoLatencyPinned ? 'border-hm-accent/45 ring-1 ring-hm-focus/20' : ''
         }`}
@@ -4416,6 +4412,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
       </div>
 
+      {geoDetailView === 'trace' && activeTrace && (
+        <Suspense fallback={<LoadingPill label="正在加载双向路由…" />}>
+          <GlobalRoutePanel {...activeTrace} sourceName={currentSourceName}
+            targetName={hostNameMap.get(activeTrace.targetHostId) || cleanTargetName(geoActiveTarget.target_name)} />
+        </Suspense>
+      )}
       {activeGeoBwContext && (
         <div hidden={geoDetailView !== 'bandwidth'}>
           <Suspense fallback={<div className="hm-card p-6 text-center text-xs text-[var(--hm-muted)]">正在加载双向带宽测速面板…</div>}>
@@ -4448,7 +4450,9 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
         </div>
       )}
       <details className="hm-card-subtle p-2.5 space-y-2">
-        <summary className="cursor-pointer text-xs text-[var(--hm-muted)]">目标、协议与地址族</summary>
+        <summary className="cursor-pointer text-xs text-[var(--hm-muted)]">
+          {geoDetailView === 'trace' ? '目标与延迟、带宽探测选项' : '目标、协议与地址族'}
+        </summary>
         {allGeoCityEntries.length > 1 && (() => {
           const severeCityCount = allGeoCityEntries.filter((c) => isSevereState(c.worstState)).length;
           const hasAnyAlertCity =
@@ -6814,12 +6818,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             }
           />
         </>
-      )}
-
-      {globalTrace && (
-        <Suspense fallback={<LoadingPill label="正在加载双向路由…" />}>
-          <RouteHistoryDrawer {...globalTrace} onClose={() => setGlobalTrace(null)} />
-        </Suspense>
       )}
 
       {/* 中国四网 NextTrace 路由可视化详情与历史留存抽屉（仅打开时按需懒加载） */}
