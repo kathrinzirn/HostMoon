@@ -18,9 +18,11 @@ Change either endpoint in the detail header. If the destination can serve as a s
 
 The **China ISP observation points** switch (中国四网观测点) in the upper right of the admin map starts off. Turn it on to see the current source’s paths to the four China networks. Managed hosts in the same cities stay visible when you turn it off. The switch affects only the current view. Probes and history collection continue unchanged.
 
+When the current source has grouped alerts, use the bell in the toolbar to inspect them, focus on a group or add it to a comparison. In the admin view, pin a trend, histogram or speed test and open **Pinned comparisons** (固定对比). On phones, use the ranking icon to browse regions and nodes.
+
 ## Review route changes on the calendar
 
-In **China networks** (中国四网), select a map arc, a route label in the matrix or **路由追踪** in the chart panel. Global **双向路由** and one-way China traces share the link panel beside the map. On narrow screens it appears below the map. Search the destination menu by city or carrier. Choose **延迟与丢包** to return to the charts or **直方图** to see the admin histogram.
+In **China networks** (中国四网), select a map arc, a route label in the matrix or **路由追踪** in the chart panel. Global **双向路由** and one-way China traces share the link panel beside the map. On narrow screens the panel covers the map. Both maps stay within one screen while you scroll through the records. In China networks, collapse the panel to keep your selection, pick more links and choose **Trends** (趋势) to compare them. Search the destination menu by city or carrier. Choose **延迟与丢包** to return to the charts or **直方图** to see the admin histogram.
 
 1. Select the calendar icon beside the capture time. Dates use the browser’s local time. Blue dots mark records, gold diamonds mark observed path changes and red dots mark collection issues. Dates without records are disabled.
 2. Select a day to see capture times, protocols, latency and changes. Selecting a round updates the path and RTT plot below. Use **只看变动** to see changes across the month. Use the month arrows to browse earlier retained history.

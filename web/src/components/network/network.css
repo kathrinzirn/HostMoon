@@ -58,15 +58,39 @@
 [data-globe-window-fullscreen] > .hm-globe-window-body {
   flex: 1 1 0%;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: clip;
   container-type: size;
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
 }
-/* Use the actual page offset; keep a usable map if earlier content pushes it below the fold. */
+/* 全屏时舞台移到 body，原位外框仍在。中继拓扑与游客列表继续使用文档滚动。 */
+:is(.hm-portal, .hm-network-layout):has(.hm-viewport-globe:not(.hm-relay-globe-stage)) {
+  height: 100dvh;
+  overflow: clip;
+}
+.hm-page-main:has(.hm-viewport-globe:not(.hm-relay-globe-stage)) {
+  min-height: 0;
+  padding-bottom: 0;
+  animation: none;
+}
+.hm-page-main:has(.hm-viewport-globe) + footer { display: none; }
+.hm-page-main:has(.hm-viewport-globe:not(.hm-relay-globe-stage)) .hm-network-notices,
+.hm-portal .hm-page-main:has(.hm-viewport-globe) > .hm-portal-announcement {
+  max-height: min(16dvh, 7rem);
+  overflow-y: auto;
+  overscroll-behavior: none;
+}
+@media (max-height: 500px) {
+  .hm-page-main:has(.hm-viewport-globe:not(.hm-relay-globe-stage)) .hm-network-notices {
+    max-height: 10dvh;
+    margin-bottom: 4px;
+  }
+}
 .hm-viewport-globe {
   isolation: isolate;
-  --hm-globe-stage-height: max(min(160px, 30dvh), calc(100dvh - var(--hm-globe-page-offset, 0px) - var(--hm-globe-bottom-reserve, var(--hm-safe-b)) - 8px));
+  --hm-globe-stage-height: calc(100dvh - var(--hm-globe-page-offset, 0px) - var(--hm-globe-bottom-reserve, var(--hm-safe-b)) - 8px);
+}
+.hm-relay-globe-stage {
+  min-height: min(160px, 30dvh);
 }
 @media (max-width: 767px) {
   .hm-network-layout { --hm-globe-bottom-reserve: var(--hm-bottom-inset); }
@@ -75,9 +99,6 @@
   height: var(--hm-globe-stage-height);
 }
 [data-globe-window-fullscreen] { --hm-globe-stage-height: 100cqh; }
-:is(.hm-global-globe-stage, .hm-china-globe-stage)[data-stacked-trend] {
-  height: min(var(--hm-globe-stage-height), 50dvh);
-}
 
 /* 当前观测源的名称在横滑条内截断，分组菜单仍可查看全名。 */
 .hm-source-strip { scroll-padding-inline: 20px; }
@@ -219,9 +240,6 @@
 .hm-observation-tools .hm-globe-control-actions { margin-left: auto; }
 .hm-observation-tools > [role="radiogroup"] { flex-shrink: 0; }
 .hm-observation-tools .hm-globe-navigation .hm-seg-option { padding-inline: 8px; }
-.hm-globe-window-body:has(> .hm-global-globe-stage, > .hm-china-globe-stage), .hm-china-details,
-.hm-observation-header { scroll-margin-top: calc(var(--hm-sticky-top, 68px) + 12px); }
-[data-globe-window-fullscreen] .hm-observation-header { scroll-margin-top: 8px; }
 .hm-observation-bar {
   container: endpoints / inline-size;
   flex: 1 1 0;
@@ -300,9 +318,13 @@ button.hm-swap-endpoints:hover, .hm-trace-shortcut:hover, .hm-trace-menu > butto
   .hm-observation-tools { padding: 4px; gap: 4px; }
   .hm-observation-tools > [role="radiogroup"] .hm-seg-option { gap: 0; padding-inline: 5px; }
   .hm-observation-tools .hm-globe-control-actions > button { padding-inline: 5px; }
-  .hm-observation-tools .hm-globe-control-actions > button svg { display: none; }
+  .hm-observation-tools .hm-globe-control-actions > button:last-child svg { display: none; }
   .hm-observation-tools .hm-globe-control-actions > label { gap: 4px; }
 }
+
+/* 窄屏链路详情覆盖工具栏时，仍可把当前线路与已固定的线路对比。 */
+.hm-compare-in-panel { display: none; }
+[data-compact] .hm-compare-in-panel { display: inline-flex; }
 
 /* 与地球标签同色。记录属于主机对，独立于下方的各族延迟值。 */
 .hm-mtr-tag, .hm-option-badge {
@@ -341,7 +363,7 @@ button.hm-mtr-tag:hover, button.hm-mtr-tag:focus-visible {
   }
   .hm-observation-tools[data-visitor] .hm-globe-control-actions { display: contents; }
   .hm-observation-tools[data-visitor] > [role="radiogroup"] { grid-area: 1 / 1; }
-  .hm-observation-tools[data-visitor] .hm-public-trend { grid-area: 1 / 2; justify-self: end; }
+  .hm-observation-tools[data-visitor] .hm-public-tools { grid-area: 1 / 2; justify-self: end; }
   .hm-observation-tools[data-visitor] .hm-globe-control-actions > [role="radiogroup"] { grid-area: 1 / 3; }
   .hm-observation-tools[data-visitor] .hm-globe-control-actions > button:last-child { grid-area: 1 / 4; }
   .hm-observation-tools[data-visitor] .hm-globe-control-actions > label { grid-area: 2 / 3 / 3 / -1; justify-self: end; }
@@ -354,8 +376,13 @@ button.hm-mtr-tag:hover, button.hm-mtr-tag:focus-visible {
   .hm-observation-tools[data-visitor]:has(.hm-globe-control-actions > label) .hm-globe-navigation { grid-column-end: 3; }
   .hm-observation-tools[data-visitor] .hm-observation-bar { grid-area: 3 / 1 / 4 / -1; }
 }
+@container globe-tools (max-width: 410px) {
+  .hm-public-tools:has(button + button) .hm-public-trend span { display: none; }
+  .hm-public-tools:has(button + button) .hm-public-trend { padding-inline: 6px; }
+}
 @container globe-tools (max-width: 318px) {
   .hm-observation-tools[data-visitor] { gap: 4px; }
+  .hm-observation-tools[data-visitor] .hm-public-tools { justify-self: center; }
   .hm-observation-tools[data-visitor] .hm-public-trend { padding-inline: 6px; justify-self: center; }
   .hm-observation-tools[data-visitor] .hm-public-trend span { display: none; }
   .hm-observation-tools[data-visitor] .hm-globe-control-actions .hm-public-trend svg { display: block; }

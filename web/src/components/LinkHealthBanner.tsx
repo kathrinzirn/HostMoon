@@ -1,9 +1,9 @@
+import { Sheet } from './ui/Sheet';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  Bell,
   Crosshair,
   GitCompareArrows,
 } from 'lucide-react';
@@ -35,7 +35,7 @@ export interface LinkHealthGroupMemberMeta {
   baselineP50Ms?: number;
 }
 
-export interface LinkHealthBannerProps {
+export interface LinkHealthButtonProps {
   /** 后端权威共因聚合分组（按 source > route > isp > region > target 展示；无异常时返回 null 零占位） */
   groups?: readonly HealthGroupItem[] | null;
   /** 可选：成员脱敏元信息映射（key 与 group.members 一致），提供时自动聚合运营商名与 RTT/基线区间 */
@@ -44,7 +44,7 @@ export interface LinkHealthBannerProps {
   family?: 'ipv4' | 'ipv6';
   /** 可选：按探测协议过滤（未传则展示全部） */
   protocol?: string;
-  /** 是否保留 recovering 恢复中提示条（默认 true，恢复满 10 分钟后自动隐藏） */
+  /** 是否保留 recovering 恢复中分组（默认 true，恢复满 10 分钟后自动隐藏） */
   showRecovering?: boolean;
   /** 点击「聚焦」回调；primaryIsp 为自动推导的受影响最多 ISP（供四网切换地球与矩阵焦点） */
   onFocusGroup?: (group: HealthGroupItem, primaryIsp?: string) => void;
@@ -52,11 +52,9 @@ export interface LinkHealthBannerProps {
   onCompareGroup?: (members: string[], group: HealthGroupItem) => void;
   /** 可选：当前已加入趋势对比的 member 键集合，用于渲染克制「已对比」状态 */
   selectedMembers?: ReadonlySet<string> | readonly string[];
-  /** 容器外观：card = 独立液态玻璃态势条；embedded = 贴合矩阵卡片顶缘内嵌条 */
-  variant?: 'card' | 'embedded';
+  onOpenChange?: (open: boolean) => void;
   /** 紧凑模式（窄屏/移动端） */
   compact?: boolean;
-  className?: string;
 }
 
 function fmtRoundMs(ms: number): string {
@@ -281,7 +279,7 @@ function compareGroups(a: HealthGroupItem, b: HealthGroupItem): number {
   return ta - tb;
 }
 
-interface BannerRowProps {
+interface GroupRowProps {
   group: HealthGroupItem;
   nowMs: number;
   memberMetaMap?: Readonly<Record<string, LinkHealthGroupMemberMeta>>;
@@ -290,13 +288,9 @@ interface BannerRowProps {
   onFocusGroup?: (group: HealthGroupItem, primaryIsp?: string) => void;
   onCompareGroup?: (members: string[], group: HealthGroupItem) => void;
   compact: boolean;
-  isPrimary: boolean;
-  extraCount: number;
-  expanded: boolean;
-  onToggleExpand?: () => void;
 }
 
-const LinkHealthBannerRow: React.FC<BannerRowProps> = ({
+const LinkHealthRow: React.FC<GroupRowProps> = ({
   group,
   nowMs,
   memberMetaMap,
@@ -305,10 +299,6 @@ const LinkHealthBannerRow: React.FC<BannerRowProps> = ({
   onFocusGroup,
   onCompareGroup,
   compact,
-  isPrimary,
-  extraCount,
-  expanded,
-  onToggleExpand,
 }) => {
   const state = normalizeHealthState(group.state);
   const meta = healthStateMeta(state);
@@ -389,14 +379,14 @@ const LinkHealthBannerRow: React.FC<BannerRowProps> = ({
 
   return (
     <div
-      className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2.5 gap-y-1.5 min-w-0 ${
+      className={`flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 min-w-0 ${
         compact ? 'px-2.5 py-1.5' : 'px-3 py-1.5'
-      } ${!isPrimary ? 'border-t border-[var(--hm-border)]/75' : ''}`}
+      }`}
     >
       {/* 左侧：克制状态图标 + 脱敏共因摘要 */}
       <div
         title={fullSummaryTitle}
-        className="flex items-center gap-2 min-w-0 flex-1 text-[11.5px] leading-[18px] tabular-nums"
+        className="flex items-center gap-2 min-w-0 flex-[1_1_300px] text-[11.5px] leading-[18px] tabular-nums"
       >
         <span className="relative inline-flex items-center justify-center shrink-0">
           {isRecovering ? (
@@ -406,7 +396,7 @@ const LinkHealthBannerRow: React.FC<BannerRowProps> = ({
           )}
         </span>
 
-        <div className="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:flex-nowrap sm:overflow-hidden">
+        <div className="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
           <span
             className={`inline-flex items-baseline gap-1 font-semibold whitespace-nowrap shrink-0 ${meta.textClass}`}
           >
@@ -498,7 +488,7 @@ const LinkHealthBannerRow: React.FC<BannerRowProps> = ({
       </div>
 
       {/* 右侧：Apple Liquid Glass 克制磨砂胶囊操作按钮 */}
-      {(canFocus || canCompare || (isPrimary && extraCount > 0)) && (
+      {(canFocus || canCompare) && (
         <div className="inline-flex items-center gap-1.5 shrink-0 ml-auto">
           {canFocus && (
             <button
@@ -509,7 +499,7 @@ const LinkHealthBannerRow: React.FC<BannerRowProps> = ({
                   ? `聚焦至受影响最多的「${primaryIsp}」并暂停轮换`
                   : `聚焦查看「${title}」`
               }
-              className="hm-pill-btn !h-[22px] !px-2 !py-0 text-[10.5px] leading-none gap-1"
+              className="hm-pill-btn !h-7 !px-2 !py-0 text-[10.5px] leading-none gap-1"
             >
               <Crosshair className="size-2.5 opacity-80 shrink-0" aria-hidden="true" />
               <span>聚焦</span>
@@ -523,34 +513,18 @@ const LinkHealthBannerRow: React.FC<BannerRowProps> = ({
               title={
                 memberMetaMap && comparableCount > 0 && comparableCount < memberCount
                   ? isCompared
-                    ? `该组当前视图 ${comparableCount} 条链路已在下方趋势图中`
-                    : `一键勾选该组当前视图 ${comparableCount} 条链路加入下方趋势对比`
+                    ? `该组当前视图 ${comparableCount} 条链路已在趋势图中`
+                    : `一键勾选该组当前视图 ${comparableCount} 条链路加入趋势对比`
                   : isCompared
-                    ? `该组全部 ${memberCount} 条链路已在下方趋势图中`
-                    : `一键勾选该组全部 ${memberCount} 条链路加入下方趋势对比`
+                    ? `该组全部 ${memberCount} 条链路已在趋势图中`
+                    : `一键勾选该组全部 ${memberCount} 条链路加入趋势对比`
               }
-              className={`hm-pill-btn !h-[22px] !px-2 !py-0 text-[10.5px] leading-none gap-1 ${
+              className={`hm-pill-btn !h-7 !px-2 !py-0 text-[10.5px] leading-none gap-1 ${
                 isCompared ? 'hm-pill-btn-active' : ''
               }`}
             >
               <GitCompareArrows className="size-2.5 opacity-80 shrink-0" aria-hidden="true" />
               <span>{isCompared ? '已对比' : '加入对比'}</span>
-            </button>
-          )}
-          {isPrimary && extraCount > 0 && onToggleExpand && (
-            <button
-              type="button"
-              onClick={onToggleExpand}
-              aria-expanded={expanded}
-              title={expanded ? '收起其余异常分组' : `展开查看其余 ${extraCount} 个异常分组`}
-              className="hm-pill-btn !h-[22px] !px-2 !py-0 text-[10.5px] font-mono leading-none gap-0.5 tabular-nums"
-            >
-              <span>+{extraCount}</span>
-              {expanded ? (
-                <ChevronUp className="size-3 opacity-75 shrink-0" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="size-3 opacity-75 shrink-0" aria-hidden="true" />
-              )}
             </button>
           )}
         </div>
@@ -559,11 +533,11 @@ const LinkHealthBannerRow: React.FC<BannerRowProps> = ({
   );
 };
 
-interface InnerBannerProps extends Omit<LinkHealthBannerProps, 'groups'> {
+interface GroupListProps extends Omit<LinkHealthButtonProps, 'groups'> {
   candidates: readonly HealthGroupItem[];
 }
 
-const LinkHealthBannerInner: React.FC<InnerBannerProps> = ({
+const LinkHealthGroups: React.FC<GroupListProps> = ({
   candidates,
   memberMetaMap,
   family,
@@ -571,13 +545,12 @@ const LinkHealthBannerInner: React.FC<InnerBannerProps> = ({
   onFocusGroup,
   onCompareGroup,
   selectedMembers,
-  variant = 'card',
+  onOpenChange,
   compact = false,
-  className = '',
 }) => {
   const showRegionFamilyTag = !family;
   const nowMs = useNowTick(30000);
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
 
   const visibleGroups = useMemo(() => {
     const out = candidates.filter((g) => {
@@ -601,88 +574,47 @@ const LinkHealthBannerInner: React.FC<InnerBannerProps> = ({
     return new Set(selectedMembers as readonly string[]);
   }, [selectedMembers]);
 
+  const shown = open && visibleGroups.length > 0;
+  React.useEffect(() => {
+    if (!shown || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [shown, onOpenChange]);
+  React.useEffect(() => {
+    if (!visibleGroups.length) setOpen(false);
+  }, [visibleGroups.length]);
+
   if (visibleGroups.length === 0) return null;
 
-  const primary = visibleGroups[0];
-  const rest = visibleGroups.slice(1);
-  const primaryMeta = healthStateMeta(primary.state);
-
-  const isEmbedded = variant === 'embedded';
-
-  const content = (
-    <>
-      <LinkHealthBannerRow
-        group={primary}
-        nowMs={nowMs}
-        memberMetaMap={memberMetaMap}
-        selectedSet={selectedSet}
-        showRegionFamilyTag={showRegionFamilyTag}
-        onFocusGroup={onFocusGroup}
-        onCompareGroup={onCompareGroup}
-        compact={compact}
-        isPrimary
-        extraCount={rest.length}
-        expanded={expanded}
-        onToggleExpand={rest.length > 0 ? () => setExpanded((v) => !v) : undefined}
-      />
-
-      {expanded && rest.length > 0 && (
-        <div className="bg-white/35 dark:bg-black/15">
-          {rest.map((g, idx) => (
-            <LinkHealthBannerRow
-              key={`${g.scope}:${g.key}:${g.family ?? ''}:${g.protocol ?? ''}:${idx}`}
-              group={g}
-              nowMs={nowMs}
-              memberMetaMap={memberMetaMap}
-              selectedSet={selectedSet}
-              showRegionFamilyTag={showRegionFamilyTag}
-              onFocusGroup={onFocusGroup}
-              onCompareGroup={onCompareGroup}
-              compact={compact}
-              isPrimary={false}
-              extraCount={0}
-              expanded={false}
-            />
-          ))}
-        </div>
-      )}
-    </>
-  );
-
-  if (isEmbedded) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className={`min-w-0 overflow-hidden border-b transition-colors ${primaryMeta.bannerClass} ${className}`}
-      >
-        {content}
-      </div>
-    );
-  }
-
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`min-w-0 overflow-hidden rounded-[14px] bg-white/94 dark:bg-[#0f1626]/92 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.10)] dark:shadow-[0_4px_14px_-4px_rgba(0,0,0,0.38)] ${className}`}
-    >
-      <div
-        className={`rounded-[14px] border transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.68)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${primaryMeta.bannerClass}`}
-      >
-        {content}
-      </div>
-    </div>
+    <>
+      <button type="button" className="hm-pill-btn inline-flex size-7 shrink-0 items-center justify-center !p-0"
+        aria-label="链路异常分组" title="链路异常分组" aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => setOpen(true)}>
+        <Bell size={14} />
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="链路异常分组" desktopMaxWidth="max-w-3xl"
+        bodyClassName="divide-y divide-[var(--hm-border)]">
+        {visibleGroups.map((group, i) => (
+          <LinkHealthRow
+            key={`${group.scope}:${group.key}:${group.family ?? ''}:${group.protocol ?? ''}:${i}`}
+            group={group}
+            nowMs={nowMs}
+            memberMetaMap={memberMetaMap}
+            selectedSet={selectedSet}
+            showRegionFamilyTag={showRegionFamilyTag}
+            onFocusGroup={onFocusGroup && ((g, isp) => { setOpen(false); onFocusGroup(g, isp); })}
+            onCompareGroup={onCompareGroup && ((members, g) => { setOpen(false); onCompareGroup(members, g); })}
+            compact={compact}
+          />
+        ))}
+      </Sheet>
+    </>
   );
 };
 
-/**
- * 实时共因聚合态势条（管理端与游客端共用，严守脱敏）：
- * - 消费后端权威 `health_groups`（按 `source > route > isp > region > target` 排序）；
- * - 解决四网矩阵折叠单行时，非当前轮播运营商/骨干线路异常不可见的盲区；
- * - 无异常或仅 `healthy`/`unknown` 时直接返回 `null`（零占位、零定时器订阅）。
- */
-export const LinkHealthBanner: React.FC<LinkHealthBannerProps> = React.memo(({
+/** 仅在当前观测源有可见的异常分组时提供入口，按需打开脱敏详情。 */
+export const LinkHealthButton: React.FC<LinkHealthButtonProps> = React.memo(({
   groups,
   family,
   protocol,
@@ -712,7 +644,7 @@ export const LinkHealthBanner: React.FC<LinkHealthBannerProps> = React.memo(({
   if (candidates.length === 0) return null;
 
   return (
-    <LinkHealthBannerInner
+    <LinkHealthGroups
       candidates={candidates}
       family={family}
       showRecovering={showRecovering}

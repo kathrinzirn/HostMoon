@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useChinaRouteSelection } from '../hooks/useChinaRouteSelection';
 import type { ChinaRouteRecord, ChinaChartRoute } from '../utils/chinaRouteSelection';
 import { chinaPointMatcher, isChinaISPTarget, validProbeAddress } from '../utils/chinaTargets';
@@ -29,7 +30,7 @@ import {
   AlertTriangle,
   X,
   ArrowRight,
-  ArrowDown,
+  ListOrdered,
   Zap,
   ChevronDown,
   ChevronUp,
@@ -91,7 +92,7 @@ import {
 } from '../components/ChinaISPStage';
 import { ChinaIspControlStrip } from '../components/ChinaIspControlStrip';
 import {
-  LinkHealthBanner,
+  LinkHealthButton,
   type LinkHealthGroupMemberMeta,
 } from '../components/LinkHealthBanner';
 import type {
@@ -521,16 +522,16 @@ interface ConnectedChinaGlobeAndMatrixProps {
   windowShortLabel: string;
   onToggleCompareTarget: (lineMeta: any) => void;
   onOpenTrace: (key: string) => void;
+  onHealthOpenChange: (open: boolean) => void;
   onFocusHealthGroup: (group: HealthGroupItem, primaryIsp?: string) => void;
   onCompareHealthGroup: (members: string[], group: HealthGroupItem) => void;
   /** 桌面沉浸全幅舞台顶部悬浮控制浮岛 */
-  desktopTopOverlay?: React.ReactNode;
+  desktopTopOverlay: (healthButton: React.ReactNode) => React.ReactNode;
   /** 是否存在待展示的延迟趋势面板 */
   splitActive?: boolean;
   /** 宽屏右侧滑入的完整延迟趋势面板（含烟雾/散点/叠加图及直方图） */
   splitTrendPanel?: ChinaISPStageTrendPanelProp;
-  /** 非宽屏（<1140px）或移动端降级展示在舞台下方的延迟趋势面板 */
-  belowTrendPanel?: React.ReactNode;
+  onCollapse: () => void;
 }
 
 /** 隔离中国四网地球与城市矩阵：useMemo 缓存 matrixCells/globeRoutes，避免击穿 React.memo 与整页重渲染 */
@@ -554,12 +555,13 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
   windowShortLabel,
   onToggleCompareTarget,
   onOpenTrace,
+  onHealthOpenChange,
   onFocusHealthGroup,
   onCompareHealthGroup,
   desktopTopOverlay,
   splitActive = false,
   splitTrendPanel,
-  belowTrendPanel,
+  onCollapse,
 }) => {
   const [matrixExpanded, setMatrixExpanded] = useState(false);
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
@@ -700,12 +702,12 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
     [snap.hoveredCell, effectiveChinaFamily]
   );
 
-  const topBanner = useMemo(
+  const healthButton = useMemo(
     () => (
-      <LinkHealthBanner
-        variant="embedded"
+      <LinkHealthButton
         compact={isMobile}
         groups={chinaHealthGroups}
+        onOpenChange={onHealthOpenChange}
         memberMetaMap={chinaMemberMetaMap}
         family={effectiveChinaFamily}
         protocol={effectiveChinaProto}
@@ -721,6 +723,7 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
       effectiveChinaFamily,
       effectiveChinaProto,
       selectedChinaTargetIds,
+      onHealthOpenChange,
       onFocusHealthGroup,
       onCompareHealthGroup,
     ]
@@ -748,7 +751,7 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
         splitActive={splitActive}
         matrixExpanded={matrixExpanded}
         bottomFadeClassName={matrixFadeClass}
-        topOverlay={desktopTopOverlay}
+        topOverlay={desktopTopOverlay(healthButton)}
         renderGlobe={(layout: ChinaISPStageGlobeLayout) => (
           <Suspense
             fallback={
@@ -796,7 +799,6 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
             rotationClock={snap.clock}
             windowLabel={windowShortLabel}
             availableIspCount={availableIsps.length}
-            topBanner={topBanner}
             onSelectIsp={store.pickIsp}
             onHoverCell={store.setHoveredCell}
             isDomesticSource={domesticSource}
@@ -804,7 +806,7 @@ const ConnectedChinaGlobeAndMatrix: React.FC<ConnectedChinaGlobeAndMatrixProps> 
           />
         }
         splitTrendPanel={splitTrendPanel}
-        belowTrendPanel={belowTrendPanel}
+        onCollapse={onCollapse}
       />
     );
 });
@@ -1152,6 +1154,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const chinaIspStore = chinaIspStoreRef.current;
   // 手动切源锁定序号：仅用户手动切源时递增；初始化默认选源与 15s 自动刷新绝不递增
   const [lockSourceNonce, setLockSourceNonce] = useState<number>(0);
+  const [chinaHealthOpen, setChinaHealthOpen] = useState(false);
   const [chinaSourceTour, setChinaSourceTour] = useState(false);
   const [chinaTourEpoch, setChinaTourEpoch] = useState(0);
   const skippedTourSources = useRef(new Set<string>());
@@ -1205,15 +1208,13 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const [msg, setMsg] = useState('');
   const isMobile = useIsMobile();
 
-  const chinaTrendRef = useRef<HTMLDivElement | null>(null);
-  const [chinaTrendVisible, setChinaTrendVisible] = useState(false);
-
   // 全球地图的显示选项只作用于当前页面，不修改探测目标或四网配置。
   const [showChinaPoints, setShowChinaPoints] = useState(false);
   const [regionFocusRequest, setRegionFocusRequest] = useState(0);
   const [geoFocusRegion, setGeoFocusRegion] = useState<GlobeRegionKey>('GLOBAL');
   const [mobileGeoListTab, setMobileGeoListTab] = useState<'cities' | 'targets'>('cities');
   const [mobileGeoListExpanded, setMobileGeoListExpanded] = useState(false);
+  const [globeSheet, setGlobeSheet] = useState<'ranking' | 'pins' | null>(null);
   const [mobileAddTargetOpen, setMobileAddTargetOpen] = useState(false);
   const [mobileDeleteTarget, setMobileDeleteTarget] = useState<any | null>(null);
 
@@ -1263,6 +1264,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const [geoCompareHistClipRange, setGeoCompareHistClipRange] = useState<{ minMs: number; maxMs: number } | null>(null);
   const [geoCompareHistResetNonce, setGeoCompareHistResetNonce] = useState(0);
   const [pinnedGeoBandwidth, setPinnedGeoBandwidth] = useState<PinnedGeoBandwidthItem[]>([]);
+  // Sheet 关闭时只移走测速卡的容器，保留尚未返回任务编号的启动请求及后续轮询。
+  const [bandwidthHost] = useState(() => document.createElement('div'));
+  const attachBandwidth = useCallback((node: HTMLDivElement | null) => {
+    if (node) node.appendChild(bandwidthHost);
+    else bandwidthHost.remove();
+  }, [bandwidthHost]);
   const [activeGeoBwSnap, setActiveGeoBwSnap] = useState<BandwidthPinSnapshot>({
     routeMode: 'direct',
     protocol: 'tcp',
@@ -1498,7 +1505,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     const k = lineKey(t);
     setChinaTraceKey('');
     setChinaDetailChart('trend');
-    setChinaTrendDismissed(false);
+    // 窄屏收起详情后允许连续勾选，点「趋势」再查看多条线路。
+    if (!selectedLines.length) setChinaTrendDismissed(false);
     setSelectedLines((prev) => {
       if (prev.some((x) => x.key === k)) {
         return prev.filter((x) => x.key !== k);
@@ -1514,7 +1522,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       };
       return [...prev, nextItem].slice(0, 12);
     });
-  }, []);
+  }, [selectedLines.length]);
 
   // 中国四网端点（电信/联通/移动/教育网，支持同时存在 TCP 与 ICMP 双协议目标）
   const allChinaEntries = useMemo(() => {
@@ -2553,11 +2561,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       setChinaTraceKey('');
       setChinaDetailChart('trend');
       setChinaTrendDismissed(false);
-      if (typeof window !== 'undefined' && window.innerWidth < 1180) {
-        window.setTimeout(() => {
-          chinaTrendRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }, 80);
-      }
     },
     [effectiveChinaFamily, effectiveChinaProto, allChinaEntries, chinaEntries, pinnedLines, srcHostId]
   );
@@ -2598,7 +2601,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     }
   }, [isChinaTrendShown, selectedLineItems, srcHostId, effectiveChinaFamily, chinaIspStore, chinaRouteRecords]);
 
-  // 悬停右侧/下方延迟趋势卡片、图例或直方图统计行时，联动高亮地球对应路径并淡化其余路径
+  // 悬停延迟趋势卡片、图例或直方图统计行时，联动高亮地球对应路径并淡化其余路径
   const handleHoverChinaTrendLine = useCallback(
     (line: SmokePingLineItem | null) => {
       if (!line) {
@@ -2828,26 +2831,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     }
   }, [sortedTargets, handleSelectGeoTargetRow]);
 
-  // 移动端四网趋势图进入视口时自动隐藏「已选 N 条 · 看趋势 ↓」悬浮胶囊，避免遮挡图表
-  useEffect(() => {
-    if (!isMobile || subTab !== 'china' || selectedLineItems.length === 0) {
-      setChinaTrendVisible(false);
-      return;
-    }
-    const el = chinaTrendRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        setChinaTrendVisible(Boolean(entry && entry.isIntersecting));
-      },
-      { threshold: 0.15 }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [isMobile, subTab, selectedLineItems.length]);
-
-  // 当前观测源全部目标按城市（IATA）归类，供地球下方选单随时切换目标地区与节点（同步聚合实时健康态，严重异常置顶）
+  // 当前观测源全部目标按城市（IATA）归类，供链路详情随时切换目标地区与节点（同步聚合实时健康态，严重异常置顶）
   const allGeoCityEntries = useMemo(() => {
     const map = new Map<
       string,
@@ -3703,7 +3687,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     [timeRange, resolvedWindow]
   );
 
-  // 全球网络共因聚合态势条数据与交互（聚焦定位最严重受影响节点，一键固定对比全部成员）
+  // 全球网络共因聚合分组数据与交互（聚焦定位最严重受影响节点，一键固定对比全部成员）
   const { globalHealthGroups, globalMemberMetaMap } = useMemo(() => {
     const rawGroups: HealthGroupItem[] = Array.isArray(overview?.health_groups)
       ? overview.health_groups
@@ -4035,6 +4019,17 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       ]}
     />
   );
+  const hasGeoPins = !!(pinnedGeoLatency.length || pinnedGeoHistograms.length || pinnedGeoBandwidth.length);
+  useEffect(() => {
+    if (subTab !== 'global' || (globeSheet === 'pins' && !hasGeoPins)) setGlobeSheet(null);
+  }, [subTab, globeSheet, hasGeoPins]);
+
+  const compareButton = hasGeoPins && (
+    <button type="button" className="hm-pill-btn inline-flex h-7 items-center gap-1 px-2 text-xs"
+      aria-label="固定对比" title="固定对比" aria-haspopup="dialog" onClick={() => setGlobeSheet('pins')}>
+      <Pin size={13} />固定对比
+    </button>
+  );
   const geoDetailPanel = subTab === 'global' && geoPanelOpen && geoInspect && geoActiveTarget && geoSummary && (
     <div className="@container/link space-y-2">
       <div className={geoDetailView === 'trace' ? 'hm-route-layout' : 'flex flex-wrap items-center justify-between gap-2'}>
@@ -4071,6 +4066,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             {isActiveGeoLatencyPinned ? '已固定趋势' : '固定趋势'}
           </GlassButton>
         )}
+        {geoDetailView !== 'trace' && hasGeoPins && <span className="hm-compare-in-panel">{compareButton}</span>}
       </div>
       {geoDetailView !== 'trace' && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -4571,67 +4567,69 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           availableIsps={chinaSourceTour ? tourIsps : availableChinaIsps}
           sourceTour={chinaSourceTour}
           onNextSource={chinaSourceTour && chinaSourceIDs.length > 1 ? advanceChinaSource : undefined}
-          enabled={!showNetSkeleton && !chinaTrace}
+          enabled={!showNetSkeleton && !chinaTrace && !chinaHealthOpen}
           itemHealthMap={chinaIspHealthMap}
           resetKey={`${srcHostId}|${effectiveChinaProto}|${effectiveChinaFamily}|${chinaTourEpoch}`}
         />
       )}
 
-      {/* 源节点 ICMP 能力缺失友好提示（仅在当前视图实际启用 ICMP 探测时展示） */}
-      {srcHostObj &&
-        (subTab === 'china' ? chinaISPICMPEnabled : subTab !== 'global' && proto === 'icmp') &&
-        (!srcHostObj.capabilities?.icmp_v4_ok || !srcHostObj.capabilities?.icmp_v6_ok) && (
-        <div className="hm-card-subtle px-3.5 py-2 text-[11px] text-[var(--hm-muted)] flex items-start sm:items-center gap-2">
-          <AlertTriangle className="w-3.5 h-3.5 text-hm-warn shrink-0 mt-0.5 sm:mt-0" />
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 leading-relaxed">
-            <span className="whitespace-nowrap">当前观测源 ICMP 能力：</span>
-            <StatusPill
-              tone={srcHostObj.capabilities?.icmp_v4_ok ? 'ok' : 'warn'}
-              className="text-[10.5px] px-2 py-0"
-            >
-              IPv4 {srcHostObj.capabilities?.icmp_v4_ok ? '可用' : 'ICMP 不可用'}
-            </StatusPill>
-            <StatusPill
-              tone={srcHostObj.capabilities?.icmp_v6_ok ? 'ok' : 'warn'}
-              className="text-[10.5px] px-2 py-0"
-            >
-              IPv6 {srcHostObj.capabilities?.icmp_v6_ok ? '可用' : 'ICMP 不可用'}
-            </StatusPill>
+      <div className="hm-network-notices space-y-2 empty:hidden">
+        {/* 源节点 ICMP 能力缺失友好提示（仅在当前视图实际启用 ICMP 探测时展示） */}
+        {srcHostObj &&
+          (subTab === 'china' ? chinaISPICMPEnabled : subTab !== 'global' && proto === 'icmp') &&
+          (!srcHostObj.capabilities?.icmp_v4_ok || !srcHostObj.capabilities?.icmp_v6_ok) && (
+          <div className="hm-card-subtle px-3.5 py-2 text-[11px] text-[var(--hm-muted)] flex items-start sm:items-center gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 text-hm-warn shrink-0 mt-0.5 sm:mt-0" />
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 leading-relaxed">
+              <span className="whitespace-nowrap">当前观测源 ICMP 能力：</span>
+              <StatusPill
+                tone={srcHostObj.capabilities?.icmp_v4_ok ? 'ok' : 'warn'}
+                className="text-[10.5px] px-2 py-0"
+              >
+                IPv4 {srcHostObj.capabilities?.icmp_v4_ok ? '可用' : 'ICMP 不可用'}
+              </StatusPill>
+              <StatusPill
+                tone={srcHostObj.capabilities?.icmp_v6_ok ? 'ok' : 'warn'}
+                className="text-[10.5px] px-2 py-0"
+              >
+                IPv6 {srcHostObj.capabilities?.icmp_v6_ok ? '可用' : 'ICMP 不可用'}
+              </StatusPill>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {msg && (
-        <div className="px-3.5 py-2.5 rounded-[14px] bg-hm-accent/12 border border-hm-accent/26 text-hm-accent text-xs flex items-center justify-between gap-2">
-          <span>{msg}</span>
-          <button
-            type="button"
-            onClick={() => setMsg('')}
-            aria-label="关闭提示"
-            className="p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-      {(compareError || geoError) && (
-        <div role="status" className="hm-card px-3.5 py-2.5 text-xs text-hm-warn">
-          {compareError || geoError} · 可点击刷新重试
-        </div>
-      )}
-      {err && !(subTab === 'global' && globalLoadFailed) && (
-        <div className="px-3.5 py-2.5 rounded-[14px] bg-hm-negative/12 border border-hm-negative/28 text-hm-error text-xs flex items-center justify-between gap-2">
-          <span>{err}</span>
-          <button
-            type="button"
-            onClick={() => setErr('')}
-            aria-label="关闭错误提示"
-            className="p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+        {msg && (
+          <div className="px-3.5 py-2.5 rounded-[14px] bg-hm-accent/12 border border-hm-accent/26 text-hm-accent text-xs flex items-center justify-between gap-2">
+            <span>{msg}</span>
+            <button
+              type="button"
+              onClick={() => setMsg('')}
+              aria-label="关闭提示"
+              className="p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {(compareError || geoError) && (
+          <div role="status" className="hm-card px-3.5 py-2.5 text-xs text-hm-warn">
+            {compareError || geoError} · 可点击刷新重试
+          </div>
+        )}
+        {err && !(subTab === 'global' && globalLoadFailed) && (
+          <div className="px-3.5 py-2.5 rounded-[14px] bg-hm-negative/12 border border-hm-negative/28 text-hm-error text-xs flex items-center justify-between gap-2">
+            <span>{err}</span>
+            <button
+              type="button"
+              onClick={() => setErr('')}
+              aria-label="关闭错误提示"
+              className="p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {subTab === 'china' && (
         <div className="space-y-4">
@@ -4652,11 +4650,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
             </div>
           ) : (
             <>
-              {isSoftNetRefreshing && (
-                <div className="rounded-full overflow-hidden">
-                  <TopLoadingBar />
-                </div>
-              )}
               {(() => {
                 const otherFam: 'ipv4' | 'ipv6' = effectiveChinaFamily === 'ipv4' ? 'ipv6' : 'ipv4';
                 const otherSel =
@@ -4682,7 +4675,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                   }
                 };
 
-                const desktopTopOverlay = (
+                const desktopTopOverlay = (healthButton: React.ReactNode) => (
                   <GlobeToolbar
                     family={
                       <SegmentedControl
@@ -4772,6 +4765,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                     </>}
                     options={<>
                       {chinaTargetActions}
+                      {healthButton}
                       {chinaSourceIDs.length > 1 && (
                         <ChinaSourceTourButton store={chinaIspStore} touring={chinaSourceTour}
                           onPlay={clearChinaSource} onPause={() => {
@@ -4779,14 +4773,14 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                             chinaIspStore.setAutoCycle(false);
                           }} />
                       )}
-                      {chinaTrendDismissed && hasTrendContent && (
+                      {chinaTrendDismissed && (chinaTrace || hasTrendContent) && (
                         <button
                           type="button"
                           onClick={() => setChinaTrendDismissed(false)}
                           className="inline-flex items-center gap-1.5 rounded-full border border-hm-accent/35 bg-hm-accent/10 px-2.5 py-1 text-[11px] leading-none font-medium text-hm-accent hover:bg-hm-accent/16 whitespace-nowrap shrink-0 tabular-nums transition cursor-pointer"
                         >
                           <Activity className="size-3 shrink-0" />
-                          <span>趋势 ({selectedLineItems.length})</span>
+                          <span>{chinaTrace ? 'MTR' : '趋势 (' + selectedLineItems.length + ')'}</span>
                         </button>
                       )}
                       <SegmentedControl
@@ -4932,8 +4926,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                 );
 
                 const showHistogram = chinaDetailChart === 'histogram' || !selectedLineItems.length;
-                const renderPanel = (split?: ChinaISPStageTrendPanelContext) => (
-                  <ChinaLinkPanel split={split} stackedRef={chinaTrendRef} title={`链路质量分析（${rangeLabelText}）`}
+                const renderPanel = (split: ChinaISPStageTrendPanelContext) => (
+                  <ChinaLinkPanel split={split} title={`链路质量分析（${rangeLabelText}）`}
                     mode={chinaChartMode} onMode={setChinaChartMode} meta={trendMeta} lines={selectedLineItems}
                     hidden={hiddenChinaLines}
                     trace={chinaTrace && { current: chinaTrace, targets: chinaTraceChoices,
@@ -4970,32 +4964,16 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                     windowShortLabel={windowShortLabel}
                     onToggleCompareTarget={toggleCompareTarget}
                     onOpenTrace={openChinaTrace}
+                    onHealthOpenChange={setChinaHealthOpen}
                     onFocusHealthGroup={handleFocusChinaHealthGroup}
                     onCompareHealthGroup={handleCompareChinaHealthGroup}
                     desktopTopOverlay={desktopTopOverlay}
                     splitActive={chinaSplitActive}
                     splitTrendPanel={chinaSplitActive && renderPanel}
-                    belowTrendPanel={chinaSplitActive && renderPanel()}
+                    onCollapse={() => setChinaTrendDismissed(true)}
                   />
                 );
               })()}
-
-              {/* 移动端选中后底部浮出胶囊「已选 N 条 · 看趋势 ↓」 */}
-              {isMobile && !chinaTrace && !chinaTrendDismissed && selectedLineItems.length > 0 && !chinaTrendVisible && (
-                <GlassButton
-                  size="md"
-                  material="tinted"
-                  onClick={() => chinaTrendRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  icon={<ArrowDown />}
-                  iconPosition="end"
-                  style={{ bottom: 'calc(var(--hm-bottom-inset) + 12px)' }}
-                  className="fixed left-1/2 -translate-x-1/2 z-30 hm-primary shadow-lg text-xs tabular-nums"
-                >
-                  {pinnedLines.length > 0
-                    ? `已展示 ${selectedLineItems.length} 条（含固定 ${pinnedLines.length}）· 看趋势`
-                    : `已选 ${selectedLineItems.length} 条 · 看趋势`}
-                </GlassButton>
-              )}
             </>
           )}
         </div>
@@ -5020,6 +4998,24 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                   中国四网观测点
                   <Switch size="sm" aria-label="显示中国四网观测点" checked={showChinaPoints} onChange={toggleChinaPoints} />
                 </label>
+                {!showNetSkeleton && (
+                  <LinkHealthButton
+                    compact={isMobile}
+                    groups={globalHealthGroups}
+                    memberMetaMap={globalMemberMetaMap}
+                    selectedMembers={selectedGlobalMemberIds}
+                    onFocusGroup={handleFocusGlobalHealthGroup}
+                    onCompareGroup={handleCompareGlobalHealthGroup}
+                  />
+                )}
+                {isMobile && (
+                  <button type="button" className="hm-pill-btn inline-flex size-7 items-center justify-center !p-0"
+                    aria-label="地区排行与节点明细" title="地区排行与节点明细" aria-haspopup="dialog"
+                    onClick={() => setGlobeSheet('ranking')}>
+                    <ListOrdered size={15} />
+                  </button>
+                )}
+                {compareButton}
               </GlobalMapToolbar>}
               onClose={closeObservation}
               panel={geoDetailPanel || pendingDetails}
@@ -5061,18 +5057,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                 </Suspense>
               )}
             </GlobalGlobeStage>
-          {!showNetSkeleton && (
-            <LinkHealthBanner
-              variant="card"
-              compact={isMobile}
-              groups={globalHealthGroups}
-              memberMetaMap={globalMemberMetaMap}
-              selectedMembers={selectedGlobalMemberIds}
-              onFocusGroup={handleFocusGlobalHealthGroup}
-              onCompareGroup={handleCompareGlobalHealthGroup}
-            />
-          )}
-          {isMobile && (
+          <Sheet open={globeSheet === 'ranking'} title="地区排行与节点明细" onClose={() => setGlobeSheet(null)}>
             <div className="space-y-3.5">
               {/* 地区排行 / 节点明细合并单卡分段（默认 Top 10 + 展开全部，44px 行高） */}
               <div className="hm-card relative overflow-hidden p-3 space-y-2.5">
@@ -5117,11 +5102,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                         <button
                           type="button"
                           key={`${c.city || c.iata}-${idx}`}
-                          onClick={() =>
-                            cSevere && cityEntry?.worstLine
-                              ? handleSelectGeoTargetRow(cityEntry.worstLine)
-                              : handleSelectGeoCityRow(c)
-                          }
+                          onClick={() => {
+                            setGlobeSheet(null);
+                            if (cSevere && cityEntry?.worstLine) handleSelectGeoTargetRow(cityEntry.worstLine);
+                            else handleSelectGeoCityRow(c);
+                          }}
                           className={`w-full min-h-[44px] px-3 py-2 rounded-[14px] flex items-center justify-between gap-2 text-left border transition-colors ${
                             isSelCity
                               ? 'bg-hm-accent/10 border-hm-accent/50'
@@ -5198,7 +5183,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                         <button
                           type="button"
                           key={k}
-                          onClick={() => handleSelectGeoTargetRow(t)}
+                          onClick={() => { setGlobeSheet(null); handleSelectGeoTargetRow(t); }}
                           className={`w-full min-h-[44px] px-3 py-2 rounded-[14px] flex items-center justify-between gap-2 text-left border transition-colors ${
                             isSel
                               ? 'bg-hm-accent/10 border-hm-accent/50'
@@ -5285,10 +5270,10 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
               </div>
 
             </div>
-          )}
+          </Sheet>
 
-          {/* 全球网络跨源临时固定对比工作台（PC 与移动端共享，切源/关详情均完整保留） */}
-          {(pinnedGeoLatency.length > 0 || pinnedGeoHistograms.length > 0 || pinnedGeoBandwidth.length > 0) && (
+          <Sheet open={globeSheet === 'pins' && hasGeoPins} title="固定对比" onClose={() => setGlobeSheet(null)}
+            desktopMaxWidth="max-w-6xl" variant="full">
             <div className="space-y-4 pt-1">
               {/* A. 固定延迟面板对比区 */}
               {pinnedGeoLatency.length > 0 && (() => {
@@ -5469,8 +5454,12 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                 </Suspense>
               )}
 
-              {/* C. 固定双向测速对比区 */}
-              {pinnedGeoBandwidth.length > 0 && (() => {
+              {pinnedGeoBandwidth.length > 0 && <div ref={attachBandwidth} />}
+            </div>
+          </Sheet>
+
+          {pinnedGeoBandwidth.length > 0 && createPortal(
+              (() => {
                 const otherPinnedBw = pinnedGeoBandwidth.filter(
                   (p) => !geoPanelOpen || geoDetailView !== 'bandwidth' || !activeGeoBwContext || p.pinKey !== activeGeoBwContext.pinKey
                 );
@@ -5692,8 +5681,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                     )}
                   </div>
                 );
-              })()}
-            </div>
+              })(),
+              bandwidthHost
           )}
         </div>
       )}

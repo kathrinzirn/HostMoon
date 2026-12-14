@@ -3,9 +3,8 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 export const GLOBE_SPLIT_MIN_WIDTH = 1140;
 
 /** Measure the globe's position in page layout. Scrolling the page must not resize the map. */
-export function ViewportGlobeFrame({ className, children, inspecting = false }: {
+export function ViewportGlobeFrame({ className, children }: {
   className?: string;
-  inspecting?: boolean;
   children: ReactNode;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -44,14 +43,6 @@ export function ViewportGlobeFrame({ className, children, inspecting = false }: 
       window.removeEventListener('resize', measure);
     };
   }, []);
-
-  useLayoutEffect(() => {
-    const frame = frameRef.current;
-    if (inspecting && frame && frame.clientWidth >= GLOBE_SPLIT_MIN_WIDTH && frame.getBoundingClientRect().bottom > window.innerHeight) {
-      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      frame.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'nearest' });
-    }
-  }, [inspecting]);
 
   return <div ref={frameRef} className={`hm-viewport-globe min-w-0 ${className ?? ''}`}>{children}</div>;
 }

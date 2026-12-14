@@ -74,17 +74,21 @@ export const ChinaISPTrendExportButton: React.FC<ChinaISPTrendExportButtonProps>
   );
 };
 
-export interface ChinaISPStageTrendPanelContext {
+interface SplitControls {
   expanded: boolean;
   toggleExpanded: () => void;
 }
+
+export type ChinaISPStageTrendPanelContext =
+  | ({ compact: false } & SplitControls)
+  | { compact: true; onCollapse?: () => void };
 
 export type ChinaISPStageTrendPanelProp =
   | React.ReactNode
   | ((ctx: ChinaISPStageTrendPanelContext) => React.ReactNode);
 
 /** 分屏趋势面板顶栏横向展开/还原按钮（管理端与游客端共享统一样式） */
-export const ChinaISPTrendExpandButton: React.FC<ChinaISPStageTrendPanelContext> = ({
+export const ChinaISPTrendExpandButton: React.FC<SplitControls> = ({
   expanded,
   toggleExpanded,
 }) => (
@@ -131,10 +135,10 @@ export interface ChinaISPStageProps {
   bottomFadeClassName?: string;
   /** 底层全幅 3D 回国路由地球渲染函数 */
   renderGlobe: (layout: ChinaISPStageGlobeLayout) => React.ReactNode;
-  /** 宽屏右侧滑入的完整延迟趋势面板（含粘性标题栏、烟雾/散点/叠加图及可选直方图） */
+  /** 宽屏在右侧分屏显示，窄屏或矮窗口在地球窗口内覆盖显示。 */
   splitTrendPanel?: ChinaISPStageTrendPanelProp;
-  /** 屏幕宽度不足以分屏（<1140px）时，降级渲染在舞台下方的延迟趋势内容 */
-  belowTrendPanel?: React.ReactNode;
+  /** 临时收起详情，保留四网已选线路。 */
+  onCollapse?: () => void;
   /** 宽屏分屏可用状态变化回调 */
   onCanSplitChange?: (canSplit: boolean) => void;
   className?: string;
@@ -143,6 +147,7 @@ export interface ChinaISPStageProps {
 const SPLIT_EASE_CSS = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const SPLIT_ENTER_MS = 540;
 const SPLIT_EXIT_MS = 380;
+const SPLIT_MIN_HEIGHT = 340;
 
 /**
  * 计算宽屏分屏右侧趋势面板的目标宽度：
@@ -161,13 +166,13 @@ export function computeChinaSplitPanelWidth(stageWidth: number): number {
  * - 3D 地球底层始终铺满 100% 舞台，上方控制/节点选择与下方运营商延迟以磨砂玻璃浮岛悬浮于地图之上；
  * - 宽屏选中延迟链路时，右侧液态玻璃趋势面板以 GPU transform 恒宽滑入（ECharts 首帧零重排），
  *   同时通过 insetRight 与 Globe3DCanvas 内部同频 cubic-bezier(0.22, 1, 0.36, 1) 动画将地球与上下浮岛同步缩放移至左侧；
- * - 窄桌面/平板（<1140px）自动降级为下方渲染 trendPanel，避免图表过度挤压。
+ * - 窄屏和矮窗口复用同一详情面板，覆盖地球，始终不增加页面高度。
  */
 export function ChinaISPStage(props: ChinaISPStageProps) {
   const global = props.variant === 'global';
   return (
-    <ViewportGlobeFrame inspecting={global && props.splitActive}>
-      <GlobeMainWindow title={global ? '全球网络' : '中国四网'} className={`space-y-4 min-w-0 ${props.className ?? ''}`}>
+    <ViewportGlobeFrame>
+      <GlobeMainWindow title={global ? '全球网络' : '中国四网'} className={`min-w-0 ${props.className ?? ''}`}>
         <GlobeStageContent {...props} />
       </GlobeMainWindow>
     </ViewportGlobeFrame>
@@ -183,7 +188,7 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
   bottomFadeClassName = '',
   renderGlobe,
   splitTrendPanel,
-  belowTrendPanel,
+  onCollapse,
   onCanSplitChange,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -249,8 +254,11 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
   const global = variant === 'global';
   const splitWidth = computeChinaSplitPanelWidth(stageSize.w);
   const rightPanelW = global ? Math.min(840, splitWidth) : splitWidth;
-  const canSplit = rightPanelW > 0;
-  const splitOpen = canSplit && splitActive && Boolean(splitTrendPanel);
+  const short = stageSize.h < SPLIT_MIN_HEIGHT;
+  const canSplit = rightPanelW > 0 && !short;
+  const detailsOpen = splitActive && Boolean(splitTrendPanel);
+  const splitOpen = canSplit && detailsOpen;
+  const overlayOpen = !canSplit && detailsOpen;
   const insetRight = splitOpen ? rightPanelW + 12 : 0;
   const leftWidth = Math.max(320, stageSize.w - insetRight - 24);
 
@@ -272,17 +280,19 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
   // Esc 只处理最上层的菜单、设置或展开的面板。
   useOverlayStackEntry({ open: panelExpanded && splitOpen, onClose: () => setPanelExpanded(false) });
 
-  const resolvedSplitPanel =
-    splitOpen && splitTrendPanel
+  const resolvedPanel =
+    detailsOpen && splitTrendPanel
       ? typeof splitTrendPanel === 'function'
-        ? splitTrendPanel({ expanded: panelExpanded, toggleExpanded: togglePanelExpanded })
+        ? splitTrendPanel(canSplit
+          ? { compact: false, expanded: panelExpanded, toggleExpanded: togglePanelExpanded }
+          : { compact: true, onCollapse })
         : splitTrendPanel
       : null;
 
   // 退场期间保留上一帧面板内容，让向右淡出收回过渡完整不闪空框
   const lastPanelRef = useRef<React.ReactNode>(null);
-  if (resolvedSplitPanel) {
-    lastPanelRef.current = resolvedSplitPanel;
+  if (splitOpen && resolvedPanel) {
+    lastPanelRef.current = resolvedPanel;
   }
 
   const [panelMounted, setPanelMounted] = useState<boolean>(splitOpen);
@@ -344,9 +354,13 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [splitOpen]);
 
-  // Measure the free band between the toolbar and matrix, including their 12px edge offsets.
-  const toolbarBottom = 12 + topH;
-  const matrixInset = global ? 0 : 12 + bottomH;
+  // 极矮窗口只滚动工具栏第一行，节点分组菜单仍能悬浮在矩阵上方。
+  const edge = short ? 6 : 12;
+  const innerHeight = stageSize.h - 2 * edge;
+  const toolbarBottom = edge + topH;
+  const availableHeight = innerHeight - topH;
+  const matrixMaxHeight = Math.max(48, availableHeight - Math.min(120, stageSize.h * 0.22));
+  const matrixInset = global ? 0 : edge + bottomH;
   const remainingMidH = Math.max(0, stageSize.h - toolbarBottom - matrixInset);
   const controlsTopOffset = toolbarBottom + 6;
   const legendBottomOffset = matrixInset + 6;
@@ -361,7 +375,7 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
 
   const renderedTop =
     typeof topOverlay === 'function' ? topOverlay({ splitOpen, leftWidth }) : topOverlay;
-  const panelNode = resolvedSplitPanel ?? lastPanelRef.current;
+  const panelNode = resolvedPanel ?? lastPanelRef.current;
   const activePanelW =
     panelExpanded && splitOpen ? Math.max(rightPanelW, stageSize.w - 24) : rightPanelW;
 
@@ -369,11 +383,10 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
     <>
       <div
         ref={stageRef}
-        data-stacked-trend={!canSplit && splitActive && belowTrendPanel ? true : undefined}
         className={`${global ? 'hm-global-globe-stage' : 'hm-china-globe-stage'} relative w-full overflow-hidden rounded-[var(--hm-radius)] border border-[var(--hm-border-strong)] bg-[var(--hm-bg)] shadow-[var(--hm-shadow)]`}
       >
         {/* 底层 100% 全幅 3D 地球（分屏时通过 insetRight 内部 60fps 缩放平移，零 canvas 重建） */}
-        <div className="absolute inset-0">
+        <div inert={overlayOpen} className="absolute inset-0">
           {renderGlobe({
             insetRight,
             insetTop,
@@ -402,14 +415,19 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
         </>}
         {/* 顶部悬浮控制与节点选择浮岛（空白缝隙 pointer-events-none，透传拖拽交互） */}
         <div
+          inert={overlayOpen}
           style={{
             ...sideTrackStyle,
             ...(panelExpanded && { right: 12 }),
-            '--hm-source-menu-height': `${Math.max(0, stageSize.h - topH - 24)}px`,
+            top: edge,
+            '--hm-source-menu-height': `${Math.max(0, availableHeight)}px`,
+            '--hm-toolbar-max-height': `${Math.max(70, innerHeight - 72)}px`,
           } as React.CSSProperties}
-          className="pointer-events-none absolute top-3 left-3 z-40 min-w-0"
+          className="pointer-events-none absolute left-3 z-40 min-w-0"
         >
-          <div ref={topOverlayRef} className="min-w-0">
+          <div ref={topOverlayRef} className={`min-w-0 ${short
+            ? '[&>.hm-globe-toolbar]:flex [&>.hm-globe-toolbar]:flex-col [&>.hm-globe-toolbar]:max-h-[var(--hm-toolbar-max-height)] [&>.hm-globe-toolbar>.hm-globe-strip:first-child]:overflow-y-auto [&>.hm-globe-toolbar>.hm-globe-strip:first-child]:overscroll-y-none'
+            : ''}`}>
             {renderedTop}
           </div>
         </div>
@@ -417,11 +435,14 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
         {/* 底部悬浮运营商延迟矩阵浮岛（默认单行轻盈浮停，点击可向上展开完整 4 行矩阵） */}
         {!global && (
           <div
+            inert={overlayOpen}
             style={{
               ...sideTrackStyle,
-              '--hm-matrix-max-height': `${Math.max(48, stageSize.h - topH - 24 - Math.min(120, stageSize.h * 0.22))}px`,
+              bottom: edge,
+              '--hm-matrix-max-height': `${matrixMaxHeight}px`,
+              '--hm-matrix-footer-position': matrixMaxHeight < 140 ? 'static' : 'sticky',
             } as React.CSSProperties}
-            className="pointer-events-none absolute bottom-3 left-3 z-20 min-w-0"
+            className="pointer-events-none absolute left-3 z-20 min-w-0"
           >
             <div ref={bottomOverlayRef} className={`pointer-events-auto min-w-0 ${bottomFadeClassName}`}>
               {bottomOverlay}
@@ -430,14 +451,15 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
 
         )}
 
-        {/* 宽屏右侧滑入 Liquid Glass 完整延迟趋势面板（恒宽 GPU 位移淡入，ECharts 零重排抖动） */}
-        {canSplit && panelMounted && panelNode && (
+        {/* 窄屏直接覆盖当前地球窗口，宽屏保留右侧滑入、展开和退出过渡。 */}
+        {(detailsOpen || (canSplit && panelMounted)) && panelNode && (
           <aside
             aria-label={global ? '全球链路趋势面板' : '链路质量分析面板'}
-            inert={!panelVisible}
-            aria-hidden={!panelVisible}
+            inert={!overlayOpen && !panelVisible}
+            aria-hidden={!overlayOpen && !panelVisible}
+            data-compact={overlayOpen || undefined}
             data-export-trend-root=""
-            style={{
+            style={overlayOpen ? { containerType: 'size' } : {
               width: activePanelW,
               top: panelExpanded ? 12 + topH + 8 : undefined,
               ...(global && { containerType: 'size' as const }),
@@ -451,15 +473,14 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
                 : `transform ${SPLIT_EXIT_MS}ms cubic-bezier(0.4, 0, 1, 1), opacity 220ms ease-in`,
               pointerEvents: panelVisible ? 'auto' : 'none',
             }}
-            className="motion-reduce:!transition-none absolute top-3 bottom-3 right-3 z-30 rounded-[var(--hm-radius)] hm-dialog flex flex-col overflow-hidden will-change-transform"
+            className={`absolute hm-dialog flex flex-col overflow-hidden ${overlayOpen
+              ? 'inset-0 z-50 border-0'
+              : 'motion-reduce:!transition-none top-3 bottom-3 right-3 z-30 rounded-[var(--hm-radius)] will-change-transform'}`}
           >
             {panelNode}
           </aside>
         )}
       </div>
-
-      {/* 非宽屏（<1140px）自动降级为舞台下方展示完整趋势面板 */}
-      {!canSplit && splitActive && belowTrendPanel}
     </>
   );
 };

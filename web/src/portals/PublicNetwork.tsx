@@ -48,7 +48,7 @@ import type { GlobeRegionKey } from '../utils/globeMath';
 import { ChinaISPMatrix, ChinaISPMatrixCell, type ChinaISPMatrixHoverPos } from '../components/ChinaISPMatrix';
 import { ChinaIspControlStrip } from '../components/ChinaIspControlStrip';
 import {
-  LinkHealthBanner,
+  LinkHealthButton,
   type LinkHealthGroupMemberMeta,
 } from '../components/LinkHealthBanner';
 import {
@@ -163,8 +163,7 @@ interface PublicChinaIspSectionProps {
   externalHoveredRoute?: ChinaISPMatrixHoverPos | null;
   /** 宽屏右侧滑入的完整延迟趋势面板 */
   splitTrendPanel?: ChinaISPStageTrendPanelProp;
-  /** 非宽屏/移动端降级展示在舞台下方的延迟趋势面板 */
-  belowTrendPanel?: React.ReactNode;
+  onCollapse: () => void;
 }
 
 /** 隔离中国四网 4.2s 轮换时钟与矩阵/地球悬停态，避免触发 PublicPortal 根组件全页 diff */
@@ -200,7 +199,7 @@ const PublicChinaIspSection: React.FC<PublicChinaIspSectionProps> = React.memo((
   tracingIsp,
   externalHoveredRoute = null,
   splitTrendPanel,
-  belowTrendPanel,
+  onCollapse,
 }) => {
   const [matrixExpanded, setMatrixExpanded] = useState(false);
   const [chinaActiveIsp, setChinaActiveIsp] = useState<ChinaReturnISP>('电信');
@@ -255,13 +254,14 @@ const PublicChinaIspSection: React.FC<PublicChinaIspSectionProps> = React.memo((
     }
   }, [playingTour, rotationEnabled, rotationIsps.length, onAdvanceSourceCycle, onPickSource, selectedSourcePubId]);
 
+  const [healthOpen, setHealthOpen] = useState(false);
   const publicChinaRotationClock = useIspRotationClock<ChinaReturnISP>({
     items: rotationIsps,
     activeItem: effectivePublicChinaIsp,
     onAdvance: setChinaActiveIsp,
     onCycleComplete: allowSourceCycle ? onAdvanceSourceCycle : undefined,
     allowSingleItemCycle: allowSourceCycle && Boolean(onAdvanceSourceCycle),
-    enabled: rotationEnabled && chinaAutoCycle,
+    enabled: rotationEnabled && chinaAutoCycle && !healthOpen,
     hovered: Boolean(chinaHoveredCell || externalHoveredRoute || chinaGlobeHovered),
     itemHealthMap: showNetworkAlerts ? publicIspHealthMap : undefined,
     resetKey: `${selectedSourcePubId}|${chinaProto}|${effectiveChinaFamily}|${tourRequest}`,
@@ -460,13 +460,13 @@ const PublicChinaIspSection: React.FC<PublicChinaIspSectionProps> = React.memo((
     ]
   );
 
-  const topBanner = useMemo(
+  const healthButton = useMemo(
     () =>
       showNetworkAlerts ? (
-        <LinkHealthBanner
-          variant="embedded"
+        <LinkHealthButton
           compact={isMobile}
           groups={publicChinaHealthGroups}
+          onOpenChange={setHealthOpen}
           memberMetaMap={publicChinaMemberMetaMap}
           family={effectiveChinaFamily}
           protocol={chinaProto}
@@ -570,6 +570,7 @@ const PublicChinaIspSection: React.FC<PublicChinaIspSectionProps> = React.memo((
                     onPickSource(selectedSourcePubId);
                   } : onClearSource} />
               )}
+              {healthButton}
               {desktopTopRightSlot}
             </>}
           />
@@ -608,7 +609,6 @@ const PublicChinaIspSection: React.FC<PublicChinaIspSectionProps> = React.memo((
             rotationClock={publicChinaRotationClock}
             windowLabel="6h"
             availableIspCount={availablePublicChinaIsps.length}
-            topBanner={topBanner}
             onSelectIsp={handleManualPickPublicIsp}
             onHoverCell={setChinaHoveredCell}
             isDomesticSource={domesticSource}
@@ -616,7 +616,7 @@ const PublicChinaIspSection: React.FC<PublicChinaIspSectionProps> = React.memo((
           />
         }
         splitTrendPanel={splitTrendPanel}
-        belowTrendPanel={belowTrendPanel}
+        onCollapse={onCollapse}
       />
     );
 });
@@ -1138,6 +1138,16 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
       {!routePanel && latency}
     </div>
   ) : latency;
+  const healthButton = showNetworkAlerts && (
+    <LinkHealthButton
+      compact={isMobile}
+      groups={publicGlobalHealthGroups}
+      memberMetaMap={publicGlobalMemberMetaMap}
+      selectedMembers={publicSelectedGlobalMemberIds}
+      onFocusGroup={onFocusGlobalGroup}
+      onCompareGroup={onCompareGlobalGroup}
+    />
+  );
   const viewSwitch = (
     <SegmentedControl
       size="xs"
@@ -1192,12 +1202,15 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
                   <div className="hm-globe-strip mx-auto mt-1.5 w-fit max-w-full px-3 py-1.5 text-[11px]">{message}</div>
                 ),
               } : undefined}>
-              {hasGlobalNetwork && !chartOpen && !noTarget && (
-                <button className="hm-pill-btn hm-public-trend h-7 gap-1 px-2" type="button"
-                  aria-label="链路趋势" title="链路趋势" onClick={inspectSource}>
-                  <Activity size={13} /><span>链路趋势</span>
-                </button>
-              )}
+              <div className="hm-public-tools flex items-center gap-1">
+                {healthButton}
+                {hasGlobalNetwork && !chartOpen && !noTarget && (
+                  <button className="hm-pill-btn hm-public-trend h-7 gap-1 px-2" type="button"
+                    aria-label="链路趋势" title="链路趋势" onClick={inspectSource}>
+                    <Activity size={13} /><span>链路趋势</span>
+                  </button>
+                )}
+              </div>
               {canShowChinaPoints && (
                 <label className="inline-flex h-7 cursor-pointer items-center gap-2 whitespace-nowrap text-[11px] font-medium">
                   中国四网观测点
@@ -1210,7 +1223,7 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
           </GlobalGlobeStage>
         ) : (
           <>
-          <div className="mb-2 flex justify-end">{viewSwitch}</div>
+          <div className="mb-2 flex justify-end gap-2">{healthButton}{viewSwitch}</div>
           <PublicGlobalListView
             hosts={hosts}
             globalSources={globalSources}
@@ -1227,18 +1240,6 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
           </>
         )}
       </div>
-      {showNetworkAlerts && (
-        <LinkHealthBanner
-          variant="card"
-          compact={isMobile}
-          groups={publicGlobalHealthGroups}
-          memberMetaMap={publicGlobalMemberMetaMap}
-          selectedMembers={publicSelectedGlobalMemberIds}
-          onFocusGroup={onFocusGlobalGroup}
-          onCompareGroup={onCompareGlobalGroup}
-        />
-      )}
-
     </div>
   );
 });
@@ -1277,7 +1278,6 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   const [pinned, setPinnedLines] = useState<PublicPinnedLine[]>([]);
   const [chinaChartMode, setChinaChartMode] = useState<'smokeping' | 'overlay'>('smokeping');
   const netReqRef = useRef(0);
-  const publicChinaTrendRef = useRef<HTMLDivElement | null>(null);
   const [publicChartOpen, setPublicChartOpen] = useState(false);
   const [traceCursor, setTraceCursor] = useState<TraceCursor | null>(null);
   const [traceKey, setTraceKey] = useState('');
@@ -1486,9 +1486,6 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
       setChinaSourceLocked(true);
       setChinaSourcePubId(publicId);
       setTab('china');
-      if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
     },
     [cfg.show_network_tab, chinaSourceIdSet]
   );
@@ -1780,7 +1777,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
         setPinnedLines((prev) => prev.filter((p) => p.pinKey !== pk));
         return;
       }
-      setChinaTrendDismissed(false);
+      if (!allowCompare || !selectedLinesRef.current.length) setChinaTrendDismissed(false);
       setSelectedLines((prev) => {
         if (prev.some((x) => x.key === key)) {
           return prev.filter((x) => x.key !== key);
@@ -1840,11 +1837,6 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
         }
         return next.slice(0, 12);
       });
-      if (typeof window !== 'undefined' && window.innerWidth < 1180) {
-        window.setTimeout(() => {
-          publicChinaTrendRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }, 80);
-      }
     },
     [effectiveChinaFamily, chinaProto, chinaCells, activeChinaCells, activeNet?.source_public_id, pinnedLines, allowCompare]
   );
@@ -2295,7 +2287,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     openPublicRoute(point.targetHostId, families.includes(globalFamily) ? globalFamily : families[0]);
   }, [traceIndex, globalFamily, openPublicRoute]);
 
-  // 游客端全球视图共因聚合态势条（严格脱敏：仅消费 public_target_id / 脱敏 label / iata）
+  // 游客端全球视图共因聚合分组（严格脱敏：仅消费 public_target_id / 脱敏 label / iata）
   const { publicGlobalHealthGroups, publicGlobalMemberMetaMap } = useMemo(() => {
     if (!showNetworkAlerts) {
       return { publicGlobalHealthGroups: [] as HealthGroupItem[], publicGlobalMemberMetaMap: {} as Record<string, LinkHealthGroupMemberMeta> };
@@ -2543,7 +2535,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
           </div>
         )}
 
-        {/* 2. 中国四网（桌面端全幅沉浸悬浮舞台：顶部悬浮控制与节点条、底部悬浮运营商矩阵、宽屏选中链路后地球缩放移至左侧并在右侧滑入完整趋势图；移动端保持竖排卡片） */}
+        {/* 2. 中国四网（桌面端全幅沉浸悬浮舞台：顶部悬浮控制与节点条、底部悬浮运营商矩阵、宽屏选中链路后地球缩放移至左侧并在右侧滑入完整趋势图；窄屏详情在地图内展开） */}
         {tab === 'china' && hasChinaNetwork && (() => {
           const chinaSplitActive = (!!chinaTrace || smokePingLines.length > 0) && !chinaTrendDismissed;
           const backToChinaCharts = () => {
@@ -2590,14 +2582,14 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
 
           const desktopTopRightSlot = (
             <>
-              {chinaTrendDismissed && smokePingLines.length > 0 && (
+              {chinaTrendDismissed && (chinaTrace || smokePingLines.length > 0) && (
                 <button
                   type="button"
                   onClick={() => setChinaTrendDismissed(false)}
                   className="inline-flex items-center gap-1.5 rounded-full border border-hm-accent/35 bg-hm-accent/10 px-2.5 py-1 text-[11px] leading-none font-medium text-hm-accent hover:bg-hm-accent/16 whitespace-nowrap shrink-0 tabular-nums transition cursor-pointer"
                 >
                   <Activity className="size-3 shrink-0" />
-                  <span>趋势 ({smokePingLines.length})</span>
+                  <span>{chinaTrace ? 'MTR' : '趋势 (' + smokePingLines.length + ')'}</span>
                 </button>
               )}
               {chinaHasICMP && (
@@ -2764,8 +2756,8 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
               />
             </>
           );
-          const renderPanel = (split?: ChinaISPStageTrendPanelContext) => (
-            <ChinaLinkPanel split={split} stackedRef={publicChinaTrendRef} title="链路质量分析"
+          const renderPanel = (split: ChinaISPStageTrendPanelContext) => (
+            <ChinaLinkPanel split={split} title="链路质量分析"
               mode={chinaChartMode} onMode={setChinaChartMode} meta={trendMeta} actions={trendActions} lines={smokePingLines}
               hidden={hiddenChinaLines}
               trace={chinaTrace?.china && { current: chinaTrace.china, targets: chinaTraceChoices,
@@ -2834,7 +2826,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
                   tracingIsp={tracingCell?.isp} preferredFocusIsp={tracingCell?.isp || preferredFocusIsp}
                   externalHoveredRoute={chinaSplitActive ? chinaChartHoveredRoute : null}
                   splitTrendPanel={chinaSplitActive && renderPanel}
-                  belowTrendPanel={chinaSplitActive && renderPanel()}
+                  onCollapse={() => setChinaTrendDismissed(true)}
                 />
               )}
             </div>

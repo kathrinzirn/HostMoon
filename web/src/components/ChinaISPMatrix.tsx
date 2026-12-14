@@ -95,8 +95,6 @@ export interface ChinaISPMatrixProps {
   windowLabel?: string;
   /** 可选：可用运营商数量（未传时按当前 family 有数据的行数自动计算） */
   availableIspCount?: number;
-  /** 可选：内嵌于矩阵卡片顶部的态势条插槽（如 <LinkHealthBanner variant="embedded" />） */
-  topBanner?: React.ReactNode;
   /** 移动端矩阵卡片底部脚注（如「自动追踪：每 24h」） */
   mobileFooterNote?: React.ReactNode;
   /** 悬浮于全屏 3D 地球底部的通透磨砂玻璃浮岛样式 */
@@ -265,7 +263,6 @@ export const ChinaISPMatrix: React.FC<ChinaISPMatrixProps> = React.memo(({
   rotationClock,
   windowLabel,
   availableIspCount,
-  topBanner,
   mobileFooterNote,
   floating = false,
   onExpandedChange,
@@ -940,12 +937,10 @@ export const ChinaISPMatrix: React.FC<ChinaISPMatrixProps> = React.memo(({
         }}
         className={
           floating
-            ? '@container/card rounded-[14px] hm-globe-strip overflow-y-auto overscroll-contain min-w-0'
+            ? '@container/card rounded-[14px] hm-globe-strip overflow-y-auto overscroll-y-none min-w-0'
             : '@container/card hm-card overflow-hidden min-w-0'
         }
       >
-        {topBanner}
-
         {/* 桌面/宽容器（floating ≥600px / 常规 ≥720px）：去表头；默认/轮换态折叠为当前聚焦运营商单行，点击展开为完整 4 行矩阵 */}
         {!cities.length ? (
           <p className="px-4 py-5 text-center text-xs text-[var(--hm-muted)]">
@@ -1467,7 +1462,7 @@ export const ChinaISPMatrix: React.FC<ChinaISPMatrixProps> = React.memo(({
           <div
             onMouseEnter={() => updateHovered(null)}
             className={`flex flex-wrap items-center justify-center border-t border-[var(--hm-border)] text-[11px] font-medium text-[var(--hm-muted)] ${
-              floating ? 'sticky bottom-0 z-10 bg-[var(--hm-surface-2)]' : 'bg-[var(--hm-surface-2)]/30'
+              floating ? '[position:var(--hm-matrix-footer-position,sticky)] bottom-0 z-10 bg-[var(--hm-surface-2)]' : 'bg-[var(--hm-surface-2)]/30'
             }`}
           >
             {hasPages && (

@@ -169,9 +169,9 @@
     -webkit-text-size-adjust: 100%;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-x: none;
   }
   html, body {
+    overscroll-behavior: none;
     overflow-x: clip;
     background-color: var(--hm-bg);
     color: var(--hm-text);

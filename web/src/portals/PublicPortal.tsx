@@ -237,7 +237,7 @@ export const PublicPortal: React.FC<PublicPortalProps> = ({
 
       <main className={`${PORTAL_CONTAINER} hm-page-main flex-1 space-y-2.5 pb-3 ${layout || ''}`}>
         {cfg.announcement && (
-          <div className="px-4 py-3 rounded-[18px] bg-hm-accent/10 border border-hm-accent/24 text-hm-accent dark:text-[#98CEFF] text-xs leading-relaxed break-words">
+          <div className="hm-portal-announcement px-4 py-3 rounded-[18px] bg-hm-accent/10 border border-hm-accent/24 text-hm-accent dark:text-[#98CEFF] text-xs leading-relaxed break-words">
             {cfg.announcement}
           </div>
         )}

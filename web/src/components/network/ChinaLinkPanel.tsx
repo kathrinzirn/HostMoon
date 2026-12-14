@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject } from 'react';
+import { type ReactNode } from 'react';
 import { Activity, ArrowRight, Route } from 'lucide-react';
 import { ChinaISPTrendExportButton, type ChinaISPStageTrendPanelContext } from '../ChinaISPStage';
 import { SelectDropdown } from '../SelectDropdown';
@@ -11,8 +11,7 @@ import { formatFamilyLabel } from '../../utils/networkLabels';
 import type { ChinaTraceTarget } from '../../utils/networkTraceHistory';
 
 interface Props {
-  split?: ChinaISPStageTrendPanelContext;
-  stackedRef: RefObject<HTMLDivElement | null>;
+  split: ChinaISPStageTrendPanelContext;
   title: string;
   meta?: ReactNode;
   actions?: ReactNode;
@@ -34,7 +33,7 @@ interface Props {
 }
 
 export function ChinaLinkPanel({
-  split, stackedRef, title, meta, actions, lines, mode, onMode, trace, hidden, onClose, onBack, children, chart, onChart,
+  split, title, meta, actions, lines, mode, onMode, trace, hidden, onClose, onBack, children, chart, onChart,
 }: Props) {
   const available = lines.filter(l => l.onOpenRouteTrace && !(mode === 'overlay' && hidden?.has(l.key)));
   const single = lines.length === 1 ? lines[0] : undefined;
@@ -87,7 +86,7 @@ export function ChinaLinkPanel({
     )}
     {!trace && <ChinaISPTrendExportButton title={title} />}
   </>;
-  const body = (
+  return (
     <GlobeDetailPanel heading={heading} split={split} onClose={onClose} china focusRequest={trace?.current.lineKey}>
       <div className="@container/link space-y-3">
         <div className={trace ? 'hm-route-layout' : 'flex flex-wrap items-center justify-between gap-2'}>
@@ -107,10 +106,5 @@ export function ChinaLinkPanel({
         </>}
       </div>
     </GlobeDetailPanel>
-  );
-  return split ? body : (
-    <div ref={stackedRef} role="region" aria-label="链路质量分析面板" data-export-trend-root="" className="hm-card min-w-0 hm-china-details">
-      {body}
-    </div>
   );
 }

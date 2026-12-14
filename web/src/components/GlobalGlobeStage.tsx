@@ -27,7 +27,7 @@ interface GlobalGlobeStageProps {
 export function GlobalGlobeStage({ open, toolbar, heading, focusRequest, onClose, panel, children }: GlobalGlobeStageProps) {
   const [view, setView] = useState<GlobeView | null>(null);
   const context = useMemo(() => ({ view, setView }), [view]);
-  const renderDetails = (split?: ChinaISPStageTrendPanelContext) => (
+  const renderDetails = (split: ChinaISPStageTrendPanelContext) => (
     <GlobeDetailPanel split={split} onClose={onClose} heading={heading} focusRequest={focusRequest}>
       {panel}
     </GlobeDetailPanel>
@@ -38,9 +38,6 @@ export function GlobalGlobeStage({ open, toolbar, heading, focusRequest, onClose
       <ChinaISPStage variant="global" splitActive={open} topOverlay={toolbar} bottomOverlay={null}
         renderGlobe={({ insetRight, controlsTopOffset }) => children(insetRight, controlsTopOffset, controlsTopOffset)}
         splitTrendPanel={panel && renderDetails}
-        belowTrendPanel={panel && (
-          <section aria-label="全球链路趋势面板" className="hm-card min-w-0">{renderDetails()}</section>
-        )}
       />
     </GlobeViewContext.Provider>
   );

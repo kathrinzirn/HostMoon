@@ -74,7 +74,7 @@ export interface LinkHealthInfo {
   recovered_at_ms?: number | null;
 }
 
-/** 共因聚合态势条 DTO（游客端 members 严格为 public_target_id，零 IP/hostname/host_id） */
+/** 链路异常分组 DTO（游客端 members 严格为 public_target_id，零 IP/hostname/host_id） */
 export interface HealthGroupItem {
   scope: HealthGroupScope;
   key: string;
@@ -211,8 +211,6 @@ export interface LinkHealthStateMeta {
   badgeClass: string;
   /** 卡片微染背景与描边 Tailwind 类 */
   cardClass: string;
-  /** 态势条微染背景与描边 Tailwind 类 */
-  bannerClass: string;
   /** ECharts markArea 浅色填充 */
   areaLight: string;
   /** ECharts markArea 深色填充 */
@@ -328,8 +326,6 @@ const STATE_META_MAP: Readonly<Record<LinkHealthState, LinkHealthStateMeta>> = {
     badgeClass:
       'bg-slate-500/10 text-slate-600 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-400/12 dark:text-slate-300 dark:ring-slate-400/20',
     cardClass: '',
-    bannerClass:
-      'bg-slate-500/[0.05] border-slate-500/20 text-slate-700 dark:bg-slate-400/[0.08] dark:border-slate-400/20 dark:text-slate-200',
     areaLight: 'rgba(142, 142, 147, 0.06)',
     areaDark: 'rgba(152, 152, 157, 0.08)',
     isAlert: false,
@@ -347,8 +343,6 @@ const STATE_META_MAP: Readonly<Record<LinkHealthState, LinkHealthStateMeta>> = {
     badgeClass:
       'bg-[#34C759]/10 text-[#248A3D] ring-1 ring-inset ring-[#34C759]/25 dark:bg-[#30D158]/14 dark:text-[#30D158] dark:ring-[#30D158]/25',
     cardClass: '',
-    bannerClass:
-      'bg-[#34C759]/[0.05] border-[#34C759]/22 text-[#1E7A34] dark:bg-[#30D158]/[0.08] dark:border-[#30D158]/25 dark:text-[#7CE89A]',
     areaLight: 'rgba(52, 199, 89, 0.06)',
     areaDark: 'rgba(48, 209, 88, 0.08)',
     isAlert: false,
@@ -367,8 +361,6 @@ const STATE_META_MAP: Readonly<Record<LinkHealthState, LinkHealthStateMeta>> = {
       'bg-[#34C759]/10 text-[#248A3D] ring-1 ring-inset ring-[#34C759]/25 dark:bg-[#30D158]/14 dark:text-[#30D158] dark:ring-[#30D158]/25',
     cardClass:
       'bg-[#34C759]/[0.03] border-[#34C759]/24 dark:bg-[#30D158]/[0.05] dark:border-[#30D158]/25',
-    bannerClass:
-      'bg-[#34C759]/[0.06] border-[#34C759]/25 text-[#1E7A34] dark:bg-[#30D158]/[0.09] dark:border-[#30D158]/28 dark:text-[#7CE89A]',
     areaLight: 'rgba(52, 199, 89, 0.06)',
     areaDark: 'rgba(48, 209, 88, 0.09)',
     isAlert: false,
@@ -386,8 +378,6 @@ const STATE_META_MAP: Readonly<Record<LinkHealthState, LinkHealthStateMeta>> = {
     badgeClass:
       'bg-[#FF9500]/10 text-[#B25E00] ring-1 ring-inset ring-[#FF9500]/26 dark:bg-[#FFB340]/14 dark:text-[#FFB340] dark:ring-[#FFB340]/28',
     cardClass: '',
-    bannerClass:
-      'bg-[#FF9500]/[0.06] border-[#FF9500]/25 text-[#9A5000] dark:bg-[#FFB340]/[0.09] dark:border-[#FFB340]/28 dark:text-[#FFD08A]',
     areaLight: 'rgba(255, 149, 0, 0.06)',
     areaDark: 'rgba(255, 179, 64, 0.09)',
     isAlert: true,
@@ -406,8 +396,6 @@ const STATE_META_MAP: Readonly<Record<LinkHealthState, LinkHealthStateMeta>> = {
       'bg-[#FF9500]/12 text-[#B25E00] ring-1 ring-inset ring-[#FF9500]/30 dark:bg-[#FFB340]/16 dark:text-[#FFB340] dark:ring-[#FFB340]/30',
     cardClass:
       'bg-[#FF9500]/[0.04] border-[#FF9500]/28 dark:bg-[#FFB340]/[0.07] dark:border-[#FFB340]/30',
-    bannerClass:
-      'bg-[#FF9500]/[0.06] border-[#FF9500]/28 text-[#9A5000] dark:bg-[#FFB340]/[0.09] dark:border-[#FFB340]/30 dark:text-[#FFD08A]',
     areaLight: 'rgba(255, 149, 0, 0.07)',
     areaDark: 'rgba(255, 179, 64, 0.10)',
     isAlert: true,
@@ -426,8 +414,6 @@ const STATE_META_MAP: Readonly<Record<LinkHealthState, LinkHealthStateMeta>> = {
       'bg-[#FF3B30]/10 text-[#C92A22] ring-1 ring-inset ring-[#FF3B30]/28 dark:bg-[#FF6961]/15 dark:text-[#FF8A84] dark:ring-[#FF6961]/30',
     cardClass:
       'bg-[#FF3B30]/[0.045] border-[#FF3B30]/28 dark:bg-[#FF6961]/[0.08] dark:border-[#FF6961]/30',
-    bannerClass:
-      'bg-[#FF3B30]/[0.06] border-[#FF3B30]/28 text-[#B4231B] dark:bg-[#FF6961]/[0.09] dark:border-[#FF6961]/30 dark:text-[#FFA49F]',
     areaLight: 'rgba(255, 59, 48, 0.07)',
     areaDark: 'rgba(255, 105, 97, 0.10)',
     isAlert: true,
@@ -446,8 +432,6 @@ const STATE_META_MAP: Readonly<Record<LinkHealthState, LinkHealthStateMeta>> = {
       'bg-[#FF3B30]/12 text-[#C92A22] ring-1 ring-inset ring-[#FF3B30]/32 dark:bg-[#FF6961]/16 dark:text-[#FF8A84] dark:ring-[#FF6961]/34',
     cardClass:
       'bg-[#FF3B30]/[0.05] border-[#FF3B30]/30 dark:bg-[#FF6961]/[0.09] dark:border-[#FF6961]/34',
-    bannerClass:
-      'bg-[#FF3B30]/[0.06] border-[#FF3B30]/30 text-[#B4231B] dark:bg-[#FF6961]/[0.10] dark:border-[#FF6961]/34 dark:text-[#FFA49F]',
     areaLight: 'rgba(255, 59, 48, 0.07)',
     areaDark: 'rgba(255, 105, 97, 0.10)',
     isAlert: true,
@@ -466,8 +450,6 @@ const STATE_META_MAP: Readonly<Record<LinkHealthState, LinkHealthStateMeta>> = {
       'bg-[#FF3B30]/12 text-[#C92A22] ring-1 ring-inset ring-[#FF3B30]/34 dark:bg-[#FF6961]/18 dark:text-[#FF8A84] dark:ring-[#FF6961]/36',
     cardClass:
       'bg-[#FF3B30]/[0.05] border-[#FF3B30]/32 dark:bg-[#FF6961]/[0.09] dark:border-[#FF6961]/36',
-    bannerClass:
-      'bg-[#FF3B30]/[0.07] border-[#FF3B30]/32 text-[#B4231B] dark:bg-[#FF6961]/[0.11] dark:border-[#FF6961]/36 dark:text-[#FFA49F]',
     areaLight: 'rgba(255, 59, 48, 0.08)',
     areaDark: 'rgba(255, 105, 97, 0.12)',
     isAlert: true,
