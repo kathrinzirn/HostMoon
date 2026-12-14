@@ -137,6 +137,12 @@
   background: currentColor;
   transform: translate(-50%, -50%);
 }
+.hm-route-profile .estimated {
+  width: 6px;
+  height: 6px;
+  border: 1.25px solid color-mix(in srgb, currentColor 80%, var(--hm-surface-solid));
+  background: var(--hm-surface-solid);
+}
 .hm-route-profile .no-reply {
   width: 5px;
   height: 2px;

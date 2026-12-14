@@ -68,7 +68,9 @@ TCP and UDP use the link’s override for that host, then its advertised port, t
 
 ## Read the results
 
-Blue shows the forward path and green shows the return path. Both charts share the same latency scale. The top right of the card shows the lowest RTT among destination replies. 出口 marks a trace to a public egress. Each dot uses the lowest mean RTT among the addresses that replied at that TTL. Small dashes along the bottom mark gaps in the measurements. The chart leaves these gaps open.
+Blue shows the forward path and green shows the return path. Both charts share the same latency scale. The top right of the card shows the lowest RTT among destination replies. 出口 marks a trace to a public egress.
+
+Solid dots show the lowest mean RTT among addresses that replied at each TTL. Solid lines connect consecutive measurements. Hollow dots on a dashed line show estimates interpolated by hop number between the nearest measurements on either side of a gap. Hover over a hollow dot to see the estimate. A short mark along the bottom indicates a missing value without measurements on both sides. Estimates appear only in the chart. Hop details and statistics use the original records.
 
 A dashed connector and an ellipsis mark a gap in the path. Consecutive timeouts share one marker with a hop count. Consecutive hops with the same city, AS and tier share one row showing the last responding hop’s RTT. An orange dot indicates unanswered probes in the group. A fork marks multiple replies at one TTL. Expand a node to inspect TTLs and addresses. Visitors see only sanitized data.
 

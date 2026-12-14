@@ -15,6 +15,37 @@ export interface TracePathStop {
   loss: number | null;
 }
 
+interface TraceProfilePoint {
+  ttl: number;
+  ms: number | null;
+  estimatedMs?: number;
+}
+
+/** 仅供小图绘制。按同一方向的实测 TTL 补齐中间缺口，不修改路径或向首尾外推。 */
+export function traceProfilePoints(stops: TracePathStop[]): TraceProfilePoint[] {
+  const points: TraceProfilePoint[] = [];
+  let left: { ttl: number; ms: number } | undefined;
+  for (const { ttl, ms } of stops.flatMap(stop => stop.profile)) {
+    if (!Number.isInteger(ttl) || ttl < 1 || ttl > 255) continue;
+    // 未完成的探测可能没有记录，与明确超时的跳点一起处理。
+    const prev = points.at(-1);
+    if (prev) {
+      for (let t = prev.ttl + 1; t < ttl; t++) points.push({ ttl: t, ms: null });
+    }
+    if (ms !== null) {
+      if (left && ttl > left.ttl + 1) {
+        const step = (ms - left.ms) / (ttl - left.ttl);
+        for (let i = points.length - 1; i >= 0 && points[i].ms === null; i--) {
+          points[i].estimatedMs = left.ms + (points[i].ttl - left.ttl) * step;
+        }
+      }
+      left = { ttl, ms };
+    }
+    points.push({ ttl, ms });
+  }
+  return points;
+}
+
 function numericASN(raw?: string): string {
   const digits = raw?.trim().replace(/^AS\s*/i, '') || '';
   const n = Number(digits);

@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, CircleDashed, GitFork, Route } from 'lucide-react';
 import { fmtMs } from '../../api';
-import { traceHopNetwork, type TracePathStop } from '../../utils/networkTracePath';
+import { traceHopNetwork, traceProfilePoints, type TracePathStop } from '../../utils/networkTracePath';
 import { hopTagClass, type HopTier } from '../../utils/networkColors';
 import { observedASPath, traceEndpointLabel, traceProtocolLabel, traceStatusText, type TraceDirection } from '../../utils/networkTraceHistory';
 import { TraceHopActions, TraceHopAddress } from './TraceHopActions';
@@ -24,15 +24,25 @@ function ttlText(stop: TracePathStop) {
   return stop.start === stop.end ? String(stop.start) : `${stop.start}–${stop.end}`;
 }
 
-// Each plotted value is the lowest observed mean RTT for one TTL. Never connect across a gap.
+const profileHint = '实心点为各跳实测 RTT（多地址取最低均值），空心点和虚线为线性预估，底部短线表示缺测';
+
 function RouteProfile({ stops, maxRtt, active }: { stops: TracePathStop[]; maxRtt: number; active?: TracePathStop }) {
   const gradientId = useId();
   const { points, lines } = useMemo(() => {
-    const first = stops[0]?.start ?? 1;
-    const span = Math.max(1, (stops.at(-1)?.end ?? first) - first);
-    const points = stops.flatMap(s => s.profile).map(({ ttl, ms }) => ({
-      ttl, ms, x: 4 + (ttl - first) / span * 292, y: ms === null ? 48 : 45 - ms / maxRtt * 39,
-    }));
+    const profile = traceProfilePoints(stops);
+    const first = profile[0]?.ttl ?? 1;
+    const span = Math.max(1, (profile.at(-1)?.ttl ?? first) - first);
+    const points = profile.map(({ ttl, ms, estimatedMs }) => {
+      const value = ms ?? estimatedMs;
+      const marker = ms !== null ? '' : estimatedMs !== undefined ? 'estimated' : 'no-reply';
+      const reading = value === undefined ? '缺测' : (ms === null ? '预估 RTT ≈ ' : '') + fmtMs(value, true);
+      return {
+        ttl, ms, marker, title: `TTL ${ttl} · ${reading}`,
+        x: 4 + (ttl - first) / span * 292,
+        y: value === undefined ? 48 : 45 - value / maxRtt * 39,
+      };
+    });
+    // 只有连续实测段绘制实线和渐变。相邻实测段之间单独画虚线。
     const lines: (typeof points)[] = [];
     for (const point of points) {
       if (point.ms === null) continue;
@@ -45,14 +55,21 @@ function RouteProfile({ stops, maxRtt, active }: { stops: TracePathStop[]; maxRt
 
   if (points.length < 2) return null;
   return (
-    <div className="hm-route-profile" title="各跳平均 RTT · 多个地址取最低均值，短线表示该跳没有回包">
-      <svg viewBox="0 0 300 52" preserveAspectRatio="none" role="img" aria-label="逐跳 RTT">
+    <div className="hm-route-profile" title={profileHint}>
+      <svg viewBox="0 0 300 52" preserveAspectRatio="none" role="img" aria-label="逐跳 RTT" aria-description={profileHint}>
         <defs>
           <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stopColor="currentColor" stopOpacity=".18" />
             <stop offset="1" stopColor="currentColor" stopOpacity=".01" />
           </linearGradient>
         </defs>
+        {lines.slice(1).map((run, i) => {
+          const from = lines[i].at(-1)!;
+          const to = run[0];
+          return <line key={to.ttl} x1={from.x} y1={from.y} x2={to.x} y2={to.y}
+            vectorEffect="non-scaling-stroke" stroke="currentColor" strokeOpacity=".7"
+            strokeWidth="1.3" strokeDasharray="3 3" strokeLinecap="round" />;
+        })}
         {lines.map(run => {
           if (run.length < 2) return null;
           const path = 'M' + run.map(p => `${p.x},${p.y}`).join(' L');
@@ -66,9 +83,8 @@ function RouteProfile({ stops, maxRtt, active }: { stops: TracePathStop[]; maxRt
         })}
       </svg>
       {points.map(p => (
-        <i key={p.ttl} aria-hidden="true" className={p.ms === null ? 'no-reply' : ''}
+        <i key={p.ttl} aria-hidden="true" className={p.marker} title={p.title}
           data-active={active && p.ttl >= active.start && p.ttl <= active.end || undefined}
-          title={`TTL ${p.ttl} · ${p.ms === null ? '无回包' : fmtMs(p.ms, true)}`}
           style={{ left: `${p.x / 3}%`, top: `${p.y / 52 * 100}%` }} />
       ))}
     </div>
