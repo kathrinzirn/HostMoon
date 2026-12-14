@@ -4174,24 +4174,22 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const activeTrace = traceLinkForTarget(srcHostId, geoActiveTarget, traceSelection);
   const geoDetailView = (preferredGeoDetailView === 'trace' && !activeTrace) ||
     (preferredGeoDetailView === 'bandwidth' && !activeGeoBwContext) ? 'latency' : preferredGeoDetailView;
+  const traceFamilyPicker = geoDetailView === 'trace' && activeTrace && (
+    <SegmentedControl<TraceLink['family']>
+      size="xs" mono aria-label="双向路由协议栈" value={activeTrace.family}
+      onChange={family => setTraceSelection({ ...activeTrace, family })}
+      options={[
+        { value: 'ipv4', label: 'IPv4', title: 'IPv4 · TCP 直连' },
+        { value: 'ipv6', label: 'IPv6', title: 'IPv6 · TCP 直连' },
+      ]}
+    />
+  );
   const geoDetailPanel = subTab === 'global' && geoPanelOpen && geoInspect && geoActiveTarget && geoSummary && (
     <div onPointerDownCapture={holdObservationView} onKeyDownCapture={holdObservationView} className="@container/link space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <LinkDetailTabs view={geoDetailView} chart={geoDetailChartTab} hasTrace={!!activeTrace} hasBandwidth={!!activeGeoBwContext}
           onViewChange={setGeoDetailView} onChartChange={setGeoDetailChartTab} />
-        {geoDetailView === 'trace' && activeTrace && (
-          <div className="flex items-center justify-between gap-2 @max-[460px]/link:w-full">
-            <span className="text-[11px] text-[var(--hm-muted)]">TCP 直连</span>
-            <SegmentedControl<TraceLink['family']>
-              size="xs" mono aria-label="双向路由协议栈" value={activeTrace.family}
-              onChange={family => setTraceSelection({ ...activeTrace, family })}
-              options={[
-                { value: 'ipv4', label: 'IPv4', title: '查看 IPv4 双向路由和采集历史' },
-                { value: 'ipv6', label: 'IPv6', title: '查看 IPv6 双向路由和采集历史' },
-              ]}
-            />
-          </div>
-        )}
+        {traceFamilyPicker && <div className="@max-[460px]/link:hidden">{traceFamilyPicker}</div>}
         {geoDetailView === 'latency' && (
           <GlassButton
             size="sm"
@@ -4414,7 +4412,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
       {geoDetailView === 'trace' && activeTrace && (
         <Suspense fallback={<LoadingPill label="正在加载双向路由…" />}>
-          <GlobalRoutePanel {...activeTrace} sourceName={currentSourceName}
+          <GlobalRoutePanel {...activeTrace} familyPicker={traceFamilyPicker} sourceName={currentSourceName}
             targetName={hostNameMap.get(activeTrace.targetHostId) || cleanTargetName(geoActiveTarget.target_name)} />
         </Suspense>
       )}
@@ -4451,7 +4449,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       )}
       <details className="hm-card-subtle p-2.5 space-y-2">
         <summary className="cursor-pointer text-xs text-[var(--hm-muted)]">
-          {geoDetailView === 'trace' ? '目标与延迟、带宽探测选项' : '目标、协议与地址族'}
+          {geoDetailView === 'trace' ? '探测选项' : '目标、协议与地址族'}
         </summary>
         {allGeoCityEntries.length > 1 && (() => {
           const severeCityCount = allGeoCityEntries.filter((c) => isSevereState(c.worstState)).length;
@@ -5333,7 +5331,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
               onClose={() => setGeoPanelOpen(false)}
               panel={geoDetailPanel}
               heading={<>
-                  <span className="truncate max-w-[120px]">{overview?.source_host_name || '观测源'}</span>
+                  <span className="truncate max-w-[min(60vw,240px)]" title={overview?.source_host_name}>{overview?.source_host_name || '观测源'}</span>
                   <ArrowRight className="w-3.5 h-3.5 text-[var(--hm-muted)] shrink-0" />
                   {targetSelector}
               </>}

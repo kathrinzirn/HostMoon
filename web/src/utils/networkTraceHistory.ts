@@ -25,11 +25,14 @@ export function traceLinkForTarget(sourceHostId: string, line?: ObservedLine | n
 
 export type TraceDirectionStatus = 'reached' | 'partial' | 'timeout' | 'failed' | 'unavailable' | 'observed';
 
+// 路由历史只依赖两种视图共有的测量字段。最小/最大 RTT 不会出现在游客的跳点中。
+export type TraceHistoryHop = Omit<TraceHopItem, 'min_rtt_ms' | 'max_rtt_ms'>;
+
 export interface TraceDirection {
   status: TraceDirectionStatus;
   hop_count: number;
   final_rtt_ms: number;
-  hops?: TraceHopItem[];
+  hops?: TraceHistoryHop[];
   error?: string;
   target_addr?: string;
   target_port?: number;
