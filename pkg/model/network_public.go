@@ -115,6 +115,7 @@ type PublicTraceRoundDTO struct {
 }
 
 type PublicTraceDirectionDTO struct {
+	Protocol         string              `json:"protocol"` // 仅返回已知协议名，不返回配置端口
 	Status           string              `json:"status"`
 	UsedPublicEgress bool                `json:"used_public_egress,omitempty"` // 仅标注实测终点类型，禁止回传入口、出口原址或端口
 	HopCount         int                 `json:"hop_count"`

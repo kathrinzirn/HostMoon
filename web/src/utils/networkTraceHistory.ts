@@ -1,5 +1,5 @@
 import type { TraceHopItem } from '../components/TraceRouteDrawer';
-import type { GlobalTraceFamily, GlobalTraceNode } from './networkGlobalTrace';
+import type { GlobalTraceFamily, GlobalTraceNode, GlobalTraceProtocol } from './networkGlobalTrace';
 
 export interface TraceLink {
   sourceHostId: string;
@@ -29,6 +29,7 @@ export type TraceDirectionStatus = 'reached' | 'partial' | 'timeout' | 'failed' 
 export type TraceHistoryHop = Omit<TraceHopItem, 'min_rtt_ms' | 'max_rtt_ms'>;
 
 export interface TraceDirection {
+  protocol?: GlobalTraceProtocol;
   status: TraceDirectionStatus;
   hop_count: number;
   final_rtt_ms: number;
@@ -47,6 +48,9 @@ export interface TraceRound {
 }
 
 export interface RouteHistory {
+  protocol?: GlobalTraceProtocol;
+  source_port?: number;
+  target_port?: number;
   items: TraceRound[];
   source?: GlobalTraceNode;
   target?: GlobalTraceNode;
@@ -59,6 +63,17 @@ export interface RouteHistory {
   warning?: string;
   last_error?: string;
   running?: boolean;
+}
+
+export function traceProtocolLabel(value?: GlobalTraceProtocol) {
+  return value === 'icmp' ? 'ICMP' : value === 'udp' ? 'UDP' : 'TCP';
+}
+
+// UI 里的左右顺序与本轮观测源一致。历史使用记录自身的协议和实测目标，不能套用当前配置。
+export function traceEndpointLabel(addr: string, port?: number, protocol?: GlobalTraceProtocol) {
+  if (!addr) return '';
+  if (protocol === 'icmp' || !port) return addr;
+  return `${addr.includes(':') ? `[${addr}]` : addr}:${port}`;
 }
 
 export const traceStatusText: Record<TraceDirectionStatus, string> = {

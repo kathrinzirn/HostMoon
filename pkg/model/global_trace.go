@@ -31,11 +31,14 @@ func IsPublicTraceIPv4(addr netip.Addr) bool {
 }
 
 // GlobalTraceLink 以无向主机对和地址族标识一条直连链路。
-// TLS/TCP/ICMP 目标及其镜像共用同一轮的两份独立 TCP 路由。
+// 互测协议和镜像不影响链路标识。APort 属于主机 A（B → A 的目标端口），BPort 同理。
 type GlobalTraceLink struct {
-	A      string `json:"a"`
-	B      string `json:"b"`
-	Family string `json:"family"`
+	A        string `json:"a"`
+	B        string `json:"b"`
+	Family   string `json:"family"`
+	Protocol string `json:"protocol,omitempty"` // 默认 TCP
+	APort    int    `json:"a_port,omitempty"`   // 0 跟随 Agent 的入口或所选公网出口端口
+	BPort    int    `json:"b_port,omitempty"`
 }
 
 func NewGlobalTraceLink(a, b, family string) GlobalTraceLink {
@@ -43,8 +46,52 @@ func NewGlobalTraceLink(a, b, family string) GlobalTraceLink {
 	return GlobalTraceLink{A: a, B: b, Family: strings.ToLower(strings.TrimSpace(family))}
 }
 
+// Key 仅用于索引、查找和并发去重，配置项不能形成新的链路身份。
+func (l GlobalTraceLink) Key() GlobalTraceLink {
+	return NewGlobalTraceLink(l.A, l.B, l.Family)
+}
+
+// Canonical 按主机 ID 规范化，反向提交时端口跟随主机，不能按页面左右位置保存。
+func (l GlobalTraceLink) Canonical() GlobalTraceLink {
+	key := l.Key()
+	key.APort, key.BPort = l.APort, l.BPort
+	if key.A != strings.TrimSpace(l.A) {
+		key.APort, key.BPort = key.BPort, key.APort
+	}
+	key.Protocol = strings.ToLower(strings.TrimSpace(l.Protocol))
+	if key.Protocol == "tcp" && key.APort == 0 && key.BPort == 0 {
+		key.Protocol = "" // 保持旧版默认值及序列化形式
+	} else if key.Protocol == "" && (key.APort != 0 || key.BPort != 0) {
+		key.Protocol = "tcp"
+	}
+	return key
+}
+
+func (l GlobalTraceLink) TraceProtocol() string {
+	if l.Protocol == "" {
+		return "tcp"
+	}
+	return l.Protocol
+}
+
+// DestinationPort 只在发包时解析默认值。ICMP 没有目标端口，切回 TCP/UDP 仍可使用原有覆盖值。
+func (l GlobalTraceLink) DestinationPort(targetID string, fallback int) int {
+	if l.Protocol == "icmp" {
+		return 0
+	}
+	if targetID == l.A && l.APort != 0 {
+		return l.APort
+	}
+	if targetID == l.B && l.BPort != 0 {
+		return l.BPort
+	}
+	return fallback
+}
+
 func (l GlobalTraceLink) Valid() bool {
-	return l.A != "" && l.A < l.B && (l.Family == "ipv4" || l.Family == "ipv6")
+	return l.A != "" && l.A < l.B && (l.Family == "ipv4" || l.Family == "ipv6") &&
+		(l.Protocol == "" || l.Protocol == "tcp" || l.Protocol == "udp" || l.Protocol == "icmp") &&
+		l.APort >= 0 && l.APort <= 65535 && l.BPort >= 0 && l.BPort <= 65535
 }
 
 // GlobalTraceLinkForTarget 只接受现有、已启用、双端指定的直连目标。调用方另行验证主机和权限。
@@ -79,15 +126,24 @@ func CompareGlobalTraceLinks(a, b GlobalTraceLink) int {
 	return cmp.Or(cmp.Compare(a.A, b.A), cmp.Compare(a.B, b.B), cmp.Compare(a.Family, b.Family))
 }
 
-// Contains 使用持久层和设置接口返回的主机对、地址族有序列表。
+// Lookup 使用持久层和设置接口返回的主机对、地址族有序列表。
+func (c GlobalTraceConfig) Lookup(link GlobalTraceLink) (GlobalTraceLink, bool) {
+	i, ok := slices.BinarySearchFunc(c.Links, link.Key(), CompareGlobalTraceLinks)
+	if !ok {
+		return GlobalTraceLink{}, false
+	}
+	return c.Links[i], true
+}
+
 func (c GlobalTraceConfig) Contains(link GlobalTraceLink) bool {
-	_, ok := slices.BinarySearchFunc(c.Links, link, CompareGlobalTraceLinks)
+	_, ok := c.Lookup(link)
 	return ok
 }
 
 // GlobalTraceDirection 是管理端单方向的实际观测。游客视图必须经独立白名单投影。
 type GlobalTraceDirection struct {
-	Status           string     `json:"status"` // reached / partial / timeout / failed / unavailable
+	Protocol         string     `json:"protocol"` // 本轮的追踪协议，独立于后续配置变更
+	Status           string     `json:"status"`   // reached / partial / timeout / failed / unavailable
 	Error            string     `json:"error,omitempty"`
 	TargetAddr       string     `json:"target_addr,omitempty"`
 	TargetPort       int        `json:"target_port,omitempty"`

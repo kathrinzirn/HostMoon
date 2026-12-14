@@ -77,12 +77,14 @@
 
 运维人员用 `apply_china_isp` 和 `source_host_id` 将模板应用到授权主机。应用空模板会移除该主机上由模板管理的目标。返回的 `added`、`updated`、`removed` 分别是新增、更新和移除数量。
 
-**[全球网络双向路由](NETWORK-TRACES.md)** 使用 `network_trace_manage`。两个方向均由各自的 Agent 执行 TCP 追踪。
+**[全球网络双向路由](NETWORK-TRACES.md)** 使用 `network_trace_manage`。两端 Agent 分别发起追踪，默认使用 TCP。
 
-1. 用 `get_global_settings` 读取 `config`、`nodes`、`candidates`。地球用 `lat`、`lon` 定位节点，用 `a`、`b` 和 `family` 区分连线。候选的 `reason` 表示不可新选，`warning` 表示只有一个方向可测。`private` 表示内网入口，`native_ipv6` 表示已核对网卡、控制连接和监听的原生 IPv6 入口。
+1. 用 `get_global_settings` 读取 `config`、`nodes`、`candidates`。地球用 `lat`、`lon` 定位节点，用 `a`、`b` 和 `family` 区分连线。候选的 `from_a` 和 `from_b` 分别列出 A → B、B → A 可用协议，`reason` 和 `warning` 沿用默认 TCP 的提示。`private` 表示内网入口，`native_ipv6` 表示已核对网卡、控制连接和监听的原生 IPv6 入口。
 2. 在 `get_global_settings` 传可选参数 `preview_public_egress_host_ids`，按完整草稿名单预览公网出口策略。`[]` 预览全关，省略使用已保存名单。预览仅更新响应中的 `nodes` 和 `candidates`，`config` 仍返回已保存版本。预览和查历史均不发起探测。
 3. 用 `set_global_settings` 提交 `global_config`，包括当前 `revision`、定时开关 `enabled`、间隔 `interval_hours`（1–168）和完整的 `links` 数组。每项只需主机 ID `a`、`b` 和 `family`（`ipv4` 或 `ipv6`）。`enabled=false` 和 `links=[]` 可清空选择。版本冲突时重新读取。可同时指定 `global_config.public_egress_host_ids` 作为开启反向公网出口追踪的完整 NAT 节点名单，省略保留，`[]` 全关。可单独开启出口选项，保持已有链路和定时策略不变。
-4. 对已选链路，用 `run` 同时指定 `source_host_id`、`target_host_id`、`family`。调用方须有两端的运维权限。收到 `accepted` 后，以相同参数调用 `history` 查询 `running` 和 `items`，默认 30 轮，`limit` 最多 100。每轮按所选源返回 `forward` 和 `reverse`。四网查询和采集沿用 `iata`、`isp`，不要与 `target_host_id` 混用。
+   - 每条链路可选 `protocol`（`tcp`、`udp`、`icmp`），去回程共用。`a_port` 指向 A（B → A），`b_port` 指向 B（A → B）。取值 1–65535 或 0（跟随 Agent），ICMP 保留设置但不发送端口。
+   - 仅提交 `a`、`b`、`family` 时保留原设置，新链路默认 TCP 和自动端口。提供任一选项时整体替换，缺省协议为 TCP，缺省端口为自动。例如 `{"a":"host_a","b":"host_b","family":"ipv4","protocol":"udp","a_port":33434,"b_port":33435}`。同一链路的镜像设置冲突会被拒绝。
+4. 对已选链路，用 `run` 同时指定 `source_host_id`、`target_host_id`、`family`。调用方须有两端的运维权限。收到 `accepted` 后，以相同参数调用 `history` 查询 `running` 和 `items`，默认 30 轮，`limit` 最多 100。每轮按所选源返回 `forward` 和 `reverse`。四网查询和采集沿用 `iata`、`isp`，不要与 `target_host_id` 混用。 顶层 `protocol`、`source_port`、`target_port` 表示当前设置。`items` 各方向的 `protocol`、`target_port` 表示当轮实际使用值，ICMP 不含端口。游客只看到协议与脱敏路径。
 5. 目的节点的 `ipv4.use_public_egress` 表示已开启该选项，`egress_port` 是追踪端口。`egress_source` 为 `control`（IPv4 控制连接）或 `probe`（独立 IPv4 mTLS 回连）。`egress` 未知时，采集阶段再观测。IPv6 和普通互测不受影响。管理端和游客端历史的 `used_public_egress` 表示该方向实测目标是公网出口，不能据此判断内网主机可达。游客响应不含原始地址、端口和出口设置。
 6. 全局管理员通过 `system_settings_manage` 的 `get_public_portal` 读取版本，再用 `set_public_portal` 提交 `payload.projection_version` 与 `show_china_traces`、`show_global_traces` 中需要更新的字段。开关默认关闭。游客查询通过 `public_portal_query` 的 `network` 取得 `trace_enabled`，再用 `network_traces` 和 `source_public_id`、`public_target_id` 读取最多 20 轮只读历史。IPv4 仅保留前两段，IPv6 仅保留前 32 位，主机名及内网地址隐藏。
 

@@ -27,7 +27,7 @@ func traceBackendError(host model.Host, family string) error {
 	return nil
 }
 
-// runTraceRPC 统一下发 Agent TCP 追踪，调用方各自决定如何处理和保存失败结果。
+// runTraceRPC 统一下发 Agent 路由追踪，调用方各自决定如何处理和保存失败结果。
 func (m *Manager) runTraceRPC(ctx context.Context, hostID, label string, req protocol.TraceRouteReq) (protocol.TraceRouteResp, error) {
 	if m.exec == nil {
 		return protocol.TraceRouteResp{}, errors.New("控制面路由追踪网关未就绪")

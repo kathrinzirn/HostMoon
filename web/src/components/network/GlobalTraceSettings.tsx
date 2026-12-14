@@ -3,9 +3,11 @@ import { ArrowLeftRight, RefreshCw, Route, Search, X } from 'lucide-react';
 import { apiFetch, fmtTime } from '../../api';
 import { pickDefaultSource } from '../../utils/continents';
 import {
-  canChoosePublicEgress, globalTraceKey, globalTracePeers, globalTracePreviewQuery,
-  globalTraceTaskCount, updateGlobalTraceSelection,
-  type GlobalTraceEndpoint, type GlobalTraceFamily, type GlobalTraceLink, type GlobalTracePeer, type GlobalTraceSnapshot,
+  canChoosePublicEgress, canonicalGlobalTraceLink, globalTraceCandidateForProtocol, globalTraceInboundAddress, globalTraceKey,
+  globalTraceOptionsChanged, globalTracePeers, globalTracePreviewQuery, globalTraceTaskCount,
+  selectedGlobalTraceLinks, updateGlobalTraceSelection, validGlobalTracePort,
+  type GlobalTraceConfig, type GlobalTraceEndpoint, type GlobalTraceFamily, type GlobalTraceLink,
+  type GlobalTracePeer, type GlobalTraceSnapshot,
 } from '../../utils/networkGlobalTrace';
 import { formatFamilyLabel } from '../../utils/networkLabels';
 import { RetryableLazy } from '../ErrorBoundary';
@@ -14,6 +16,7 @@ import { SelectDropdown } from '../SelectDropdown';
 import { Checkbox, Switch } from '../ui/GlassControls';
 import { GlassButton, GlassInput } from '../ui/GlassPrimitives';
 import { notify, StatusPill } from '../ui/GlassSurface';
+import { GlobalTraceLinkEditor } from './GlobalTraceLinkEditor';
 
 const SETTINGS_PATH = '/api/v1/settings/global-trace';
 const CONFLICT = '配置有更新，草稿未保存。请核对后重新读取。';
@@ -29,24 +32,41 @@ interface GlobalTraceSettingsProps {
 interface Draft {
   enabled: boolean;
   hours: string;
-  selected: Map<string, GlobalTraceLink>;
+  selection: Map<string, GlobalTraceLink>;
+  options: Map<string, GlobalTraceLink>;
   publicEgress: Set<string>;
 }
 
-function EndpointInfo({ endpoint, useEgress }: { endpoint: GlobalTraceEndpoint; useEgress: boolean }) {
+function draftFromConfig(config?: GlobalTraceConfig): Draft {
+  const selection = updateGlobalTraceSelection(new Map(), config?.links || [], true);
+  return {
+    enabled: !!config?.enabled,
+    hours: String(config?.interval_hours || 24),
+    selection,
+    options: selection,
+    publicEgress: new Set(config?.public_egress_host_ids || []),
+  };
+}
+
+function EndpointInfo({ endpoint, useEgress, addressOnly }: {
+  endpoint: GlobalTraceEndpoint;
+  useEgress: boolean;
+  addressOnly?: boolean;
+}) {
+  const inbound = addressOnly ? globalTraceInboundAddress(endpoint.inbound) : endpoint.inbound;
   const entry = endpoint.native_ipv6 ? '原生 IPv6' : endpoint.private ? '内网入口' : endpoint.nat ? 'NAT 入口'
     : endpoint.inbound && endpoint.egress && !endpoint.mismatch ? '出入口' : '入口';
   const observation = endpoint.egress_source === 'probe' ? '独立探测' : '控制连接';
   return (
     <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[11px] leading-relaxed text-[var(--hm-muted)]">
       <span className="min-w-0" title={endpoint.native_ipv6 ? '网卡与控制连接地址一致' : undefined}>
-        {entry} <span className="font-mono break-all">{endpoint.inbound || '未配置'}</span>
+        {entry} <span className="font-mono break-all">{inbound || '未配置'}</span>
       </span>
       {(useEgress || (endpoint.egress && (endpoint.mismatch || !endpoint.inbound))) && (
         <span className={`min-w-0 ${useEgress ? 'text-hm-accent' : 'text-hm-warn'}`}
           title={endpoint.egress ? `出口来源 · ${observation}` : '采集时获取公网出口'}>
           {useEgress ? '公网出口' : '出口'} <span className="font-mono break-all">{endpoint.egress || '待采集'}</span>
-          {useEgress && endpoint.egress_port ? ` · TCP ${endpoint.egress_port}` : ''}
+          {useEgress && !addressOnly && endpoint.egress_port ? ` · 默认端口 ${endpoint.egress_port}` : ''}
         </span>
       )}
       {endpoint.mismatch && !useEgress && <span className="text-hm-warn">出入口不同</span>}
@@ -98,14 +118,10 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
   }, [reload]);
 
   const config = snapshot?.config;
-  const saved = useMemo<Draft>(() => ({
-    enabled: !!config?.enabled,
-    hours: String(config?.interval_hours || 24),
-    selected: updateGlobalTraceSelection(new Map(), config?.links || [], true),
-    publicEgress: new Set(config?.public_egress_host_ids || []),
-  }), [config]);
+  const saved = useMemo(() => draftFromConfig(config), [config]);
   const form = draft ?? saved;
-  const { enabled, hours, selected, publicEgress } = form;
+  const { enabled, hours, selection, options, publicEgress } = form;
+  const selected = useMemo(() => selectedGlobalTraceLinks(selection, options), [selection, options]);
   const query = globalTracePreviewQuery(saved.publicEgress, publicEgress);
 
   // 预览只替换节点与候选，不覆盖用户手中的版本、定时策略或已选链路。
@@ -135,20 +151,26 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
   const result = preview?.query === query ? preview : null;
   const current = result?.data ?? snapshot;
   const pending = !!query && !result?.data;
+  const changed = (key: string, link: GlobalTraceLink) =>
+    !saved.selection.has(key) || globalTraceOptionsChanged(link, saved.selection.get(key));
   const dirty = !!query || enabled !== saved.enabled || Number(hours) !== Number(saved.hours) ||
-    selected.size !== saved.selected.size || [...selected.keys()].some((key) => !saved.selected.has(key));
+    selected.size !== saved.selection.size || [...selected].some(([key, link]) => changed(key, link));
+  const invalidPort = [...selected.values()].find(link => !validGlobalTracePort(link.a_port) || !validGlobalTracePort(link.b_port));
   const validHours = Number.isInteger(Number(hours)) && Number(hours) >= 1 && Number(hours) <= 168;
   const busy = loading || saving;
   const readOnly = busy || conflict;
   const needsSelection = enabled && selected.size === 0;
   const nodes = useMemo(() => new Map((current?.nodes || []).map((n) => [n.id, n])), [current]);
   // 等待出口预览时保留最后一次确认的线型，保存仍以新预览为准。
-  const candidates = useMemo(() => new Map((current?.candidates || []).map(c => [globalTraceKey(c), c])), [current]);
+  const candidates = useMemo(() => new Map((current?.candidates || []).map(c => {
+    const key = globalTraceKey(c);
+    return [key, globalTraceCandidateForProtocol(c, nodes, options.get(key)?.protocol)];
+  })), [current, nodes, options]);
   const waitingForPreview = (link: GlobalTraceLink) => pending && link.family === 'ipv4' &&
     (publicEgress.has(link.a) !== saved.publicEgress.has(link.a) || publicEgress.has(link.b) !== saved.publicEgress.has(link.b));
-  const invalidNewSelection = !pending && [...selected.keys()].some(key =>
-    !saved.selected.has(key) && (!candidates.has(key) || candidates.get(key)?.reason));
-  const canSave = dirty && validHours && !needsSelection && !readOnly && !pending && !invalidNewSelection;
+  const invalidNewSelection = !pending && [...selected].some(([key, link]) =>
+    changed(key, link) && (!candidates.has(key) || candidates.get(key)?.reason));
+  const canSave = dirty && validHours && !needsSelection && !readOnly && !pending && !invalidNewSelection && !invalidPort;
   const requestedSource = sourceId || initialSourceId;
   const source = requestedSource ? nodes.get(requestedSource) : pickDefaultSource(current?.nodes || []);
   const target = source?.id === initialSourceId ? initialTargetId : undefined;
@@ -178,10 +200,14 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
     update({ publicEgress: next });
   }
 
+  function editLink(link: GlobalTraceLink) {
+    update({ options: new Map(options).set(globalTraceKey(link), link) });
+  }
+
   function togglePeer({ key, candidate, node }: GlobalTracePeer, fromGlobe = false) {
     const checked = !selected.has(key);
     if (readOnly || (checked && candidate.reason)) return;
-    update({ selected: updateGlobalTraceSelection(selected, [candidate], checked) });
+    update({ selection: updateGlobalTraceSelection(selection, [candidate], checked) });
     if (fromGlobe) setFeedback(`${checked ? '已添加' : '已移除'} · ${nodeName(node.id)}`);
   }
 
@@ -197,8 +223,17 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
           public_egress_host_ids: [...publicEgress].sort(),
         }),
       });
+      const refreshed = draftFromConfig(next.config);
+      if (refreshed.selection.size !== selected.size || [...selected].some(([key, link]) =>
+        !refreshed.selection.has(key) || globalTraceOptionsChanged(link, refreshed.selection.get(key)))) {
+        setConflict(true);
+        setError('控制面返回的链路设置不一致。草稿已保留，请核对版本后重新读取。');
+        return;
+      }
       setSnapshot(next);
-      setDraft(null);
+      // 未勾选的设置只留在本次编辑中，不能随本次保存写入或在保存其他链路时丢失。
+      const remaining = [...options].filter(([key, link]) => !selected.has(key) && globalTraceOptionsChanged(link));
+      setDraft(remaining.length ? { ...refreshed, options: new Map([...remaining, ...refreshed.selection]) } : null);
       setFeedback('');
       notify.success('双向路由配置已保存');
     } catch (err: any) {
@@ -308,7 +343,7 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
                       aria-label="全选当前筛选的可用链路" disabled={readOnly || !available.length}
                       checked={available.length > 0 && checkedCount === available.length}
                       indeterminate={checkedCount > 0 && checkedCount < available.length}
-                      onChange={(v) => update({ selected: updateGlobalTraceSelection(selected, available.map((p) => p.candidate), v) })}
+                      onChange={(v) => update({ selection: updateGlobalTraceSelection(selection, available.map((p) => p.candidate), v) })}
                     />
                   </div>
                   <div key={JSON.stringify([source?.id, family, search])}
@@ -322,28 +357,33 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
                     )}
                     {peers.map((peer) => {
                       const { key, node, candidate } = peer;
+                      const link = options.get(key) ?? canonicalGlobalTraceLink(candidate);
                       const checked = selected.has(key);
                       const disabled = readOnly || (!!candidate.reason && !checked);
                       return (
-                        <label key={key}
-                          className={`flex items-start gap-2.5 px-2.5 py-2 ${checked ? 'bg-hm-accent/8' : ''} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-hm-accent/5'}`}>
-                          <Checkbox className="mt-0.5" size="sm" checked={checked} disabled={disabled}
-                            aria-label={`${source?.name} 与 ${nodeName(node.id)} 的 ${formatFamilyLabel(family)} 双向路由`}
-                            onChange={() => togglePeer(peer)} />
-                          <span className="min-w-0 flex-1 space-y-0.5 [overflow-wrap:anywhere]">
-                            <span className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-medium">{nodeName(node.id)}</span>
-                              {!node.online && <StatusPill tone="neutral" className="text-[10px]">离线</StatusPill>}
-                              {target === node.id && <StatusPill tone="info" className="text-[10px]">当前对端</StatusPill>}
-                            </span>
-                            <EndpointInfo endpoint={node[family]} useEgress={usesEgress(node.id)} />
-                            {!waitingForPreview(candidate) && (candidate.reason || candidate.warning) && (
-                              <span className="block text-[11px] text-hm-warn">
-                                {candidate.reason ? `不可用 · ${candidate.reason}` : candidate.warning}
+                        <div key={key} className={checked ? 'bg-hm-accent/8' : undefined}>
+                          <GlobalTraceLinkEditor link={link}
+                            candidate={candidate} nodes={nodes} centerId={source?.id} checked={checked} readOnly={readOnly} onChange={editLink}>
+                            <label className={`flex min-w-0 flex-1 items-start gap-2.5 pl-2.5 pr-1 py-2 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-hm-accent/5'}`}>
+                              <Checkbox className="mt-0.5" size="sm" checked={checked} disabled={disabled}
+                                aria-label={`${source?.name} 与 ${nodeName(node.id)} 的 ${formatFamilyLabel(family)} 双向路由`}
+                                onChange={() => togglePeer(peer)} />
+                              <span className="min-w-0 flex-1 space-y-0.5 [overflow-wrap:anywhere]">
+                                <span className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-medium">{nodeName(node.id)}</span>
+                                  {!node.online && <StatusPill tone="neutral" className="text-[10px]">离线</StatusPill>}
+                                  {target === node.id && <StatusPill tone="info" className="text-[10px]">当前对端</StatusPill>}
+                                </span>
+                                <EndpointInfo endpoint={node[family]} useEgress={usesEgress(node.id)} addressOnly={globalTraceOptionsChanged(link)} />
+                                {!waitingForPreview(candidate) && (candidate.reason || candidate.warning) && (
+                                  <span className="block text-[11px] text-hm-warn">
+                                    {candidate.reason ? `不可用 · ${candidate.reason}` : candidate.warning}
+                                  </span>
+                                )}
                               </span>
-                            )}
-                          </span>
-                        </label>
+                            </label>
+                          </GlobalTraceLinkEditor>
+                        </div>
                       );
                     })}
                   </div>
@@ -368,7 +408,7 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
                   )}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[var(--hm-muted)]">所有中心 · IPv4 和 IPv6</span>
-                    <GlassButton size="sm" material="clear" disabled={!selected.size || readOnly} onClick={() => update({ selected: new Map() })}>
+                    <GlassButton size="sm" material="clear" disabled={!selected.size || readOnly} onClick={() => update({ selection: new Map() })}>
                       清空链路
                     </GlassButton>
                   </div>
@@ -382,21 +422,26 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
                       {[...selected].map(([key, link]) => {
                         const candidate = candidates.get(key);
                         const reason = candidate ? candidate.reason : '直连已移除';
-                        const title = `${nodeName(link.a)} ↔ ${nodeName(link.b)}`;
+                        const title = source?.id === link.b ? `${nodeName(link.b)} ↔ ${nodeName(link.a)}` : `${nodeName(link.a)} ↔ ${nodeName(link.b)}`;
                         return (
-                          <li key={key} className="flex items-center gap-2 py-1.5">
-                            <StatusPill tone={reason ? 'warn' : 'neutral'} className="text-[10px] px-1.5">{formatFamilyLabel(link.family)}</StatusPill>
-                            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                              {title}
-                              {!waitingForPreview(link) && (reason || candidate?.warning) && (
-                                <p className="text-[11px] text-hm-warn">{reason ? `不可用 · ${reason}` : candidate?.warning}</p>
-                              )}
-                            </div>
-                            <button type="button" aria-label={`移除 ${title} ${formatFamilyLabel(link.family)}`} disabled={readOnly}
-                              className="size-8 mobile:size-10 shrink-0 grid place-items-center rounded-full text-[var(--hm-muted)] hover:bg-hm-negative/10 hover:text-hm-error"
-                              onClick={() => update({ selected: updateGlobalTraceSelection(selected, [link], false) })}>
-                              <X className="size-4" />
-                            </button>
+                          <li key={key}>
+                            <GlobalTraceLinkEditor link={link} candidate={candidate} nodes={nodes}
+                              centerId={source?.id} checked readOnly={readOnly} onChange={editLink}>
+                              <div className="min-w-0 flex flex-1 items-center gap-2 py-1.5">
+                                <StatusPill tone={reason ? 'warn' : 'neutral'} className="text-[10px] px-1.5">{formatFamilyLabel(link.family)}</StatusPill>
+                                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                                  {title}
+                                  {!waitingForPreview(link) && (reason || candidate?.warning) && (
+                                    <p className="text-[11px] text-hm-warn">{reason ? `不可用 · ${reason}` : candidate?.warning}</p>
+                                  )}
+                                </div>
+                                <button type="button" aria-label={`移除 ${title} ${formatFamilyLabel(link.family)}`} disabled={readOnly}
+                                  className="size-8 mobile:size-10 shrink-0 grid place-items-center rounded-full text-[var(--hm-muted)] hover:bg-hm-negative/10 hover:text-hm-error"
+                                  onClick={() => update({ selection: updateGlobalTraceSelection(selection, [link], false) })}>
+                                  <X className="size-4" />
+                                </button>
+                              </div>
+                            </GlobalTraceLinkEditor>
                           </li>
                         );
                       })}
@@ -409,7 +454,8 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
         </>
       )}
       {needsSelection && <p role="alert" className="text-hm-warn">定时采集至少需要一条链路。</p>}
-      {invalidNewSelection && <p role="alert" className="text-hm-warn">请移除不可用的新选链路或还原出口设置。</p>}
+      {invalidPort && <p role="alert" className="text-hm-error">{nodeName(invalidPort.a)} ↔ {nodeName(invalidPort.b)} 的端口应为 1–65535 的整数或留空。</p>}
+      {invalidNewSelection && <p role="alert" className="text-hm-warn">请检查已改链路的协议和出口设置，或移除不可用链路。</p>}
       {result?.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-hm-error">
           预览失败，已保留草稿。{result.error}

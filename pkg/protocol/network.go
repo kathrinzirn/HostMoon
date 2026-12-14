@@ -133,18 +133,19 @@ type RelayBWMetricsMsg struct {
 
 type TraceRouteReq struct {
 	RequestID string `json:"request_id"`
-	Target    string `json:"target"`         // 域名或 IP
-	Port      int    `json:"port,omitempty"` // TCP 目标端口（由用户指定）
-	Family    string `json:"family"`         // ipv4 | ipv6
-	MaxHops   int    `json:"max_hops"`       // 8..40，默认 24
-	Queries   int    `json:"queries"`        // 1..4，默认 2
-	TimeoutMs int    `json:"timeout_ms"`     // 单探针超时（默认 1200）
+	Target    string `json:"target"`             // 域名或 IP
+	Protocol  string `json:"protocol,omitempty"` // 空值兼容旧版 TCP，另支持 udp、icmp
+	Port      int    `json:"port,omitempty"`     // TCP、UDP 的目标端口，ICMP 不传
+	Family    string `json:"family"`             // ipv4 | ipv6
+	MaxHops   int    `json:"max_hops"`           // 8..40，默认 24
+	Queries   int    `json:"queries"`            // 1..4，默认 2
+	TimeoutMs int    `json:"timeout_ms"`         // 单探针超时（默认 1200）
 }
 
 type TraceProbeResult struct {
 	IP    string  `json:"ip,omitempty"`
 	RTTMs float64 `json:"rtt_ms,omitempty"`
-	Reach bool    `json:"reach,omitempty"` // 到达目标主机（连接成功或目标 RST）
+	Reach bool    `json:"reach,omitempty"` // 已按本轮协议确认终点响应
 }
 
 type TraceRawHop struct {
@@ -156,8 +157,8 @@ type TraceRawHop struct {
 type TraceRouteResp struct {
 	RequestID  string        `json:"request_id"`
 	ResolvedIP string        `json:"resolved_ip,omitempty"`
-	Protocol   string        `json:"protocol,omitempty"` // tcp | icmp
-	Backend    string        `json:"backend,omitempty"`  // tcp_recverr | icmp_match | unsupported
+	Protocol   string        `json:"protocol,omitempty"` // tcp | udp | icmp
+	Backend    string        `json:"backend,omitempty"`  // 当前地址族的实际追踪后端或 unsupported
 	Reached    bool          `json:"reached"`
 	FinalRTTMs float64       `json:"final_rtt_ms,omitempty"`
 	Hops       []TraceRawHop `json:"hops,omitempty"`

@@ -12,12 +12,36 @@ import (
 )
 
 // GlobalTraceCapabilityError 只检查源节点的配置和已上报能力，连接状态在实际下发前检查。
-func GlobalTraceCapabilityError(host model.Host, family string) error {
+func GlobalTraceCapabilityError(host model.Host, family, method string) error {
 	family = strings.ToLower(strings.TrimSpace(family))
 	if err := GlobalProbeCapabilityError(host, family); err != nil {
 		return err
 	}
-	return traceBackendError(host, family)
+	if method == "tcp" {
+		return traceBackendError(host, family)
+	}
+	if method != "udp" && method != "icmp" {
+		return errors.New("路由追踪协议必须为 tcp、udp 或 icmp")
+	}
+	advertised := host.Capabilities.TraceV4Protocols
+	if family == "ipv6" {
+		advertised = host.Capabilities.TraceV6Protocols
+	}
+	if !slices.Contains(advertised, method) {
+		return fmt.Errorf("当前 Agent 未报告 %s %s 追踪能力，请检查版本与探测权限", strings.ToUpper(family), strings.ToUpper(method))
+	}
+	return nil
+}
+
+// GlobalTraceProtocols 不把能监听 ICMP 差错的旧 TCP 追踪后端视为 ICMP Echo 能力。
+func GlobalTraceProtocols(host model.Host, family string) []string {
+	methods := make([]string, 0, 3)
+	for _, method := range []string{"tcp", "udp", "icmp"} {
+		if GlobalTraceCapabilityError(host, family, method) == nil {
+			methods = append(methods, method)
+		}
+	}
+	return methods
 }
 
 // GlobalProbeCapabilityError 验证网络模块和出站协议栈。出口回连只用 TLS，不要求支持逐跳探测。
@@ -47,15 +71,18 @@ func (m *Manager) TraceAgentOnline(hostID string) bool {
 }
 
 // TraceGlobalDirection 只采集一个方向，目标由链路配置确定。四网分类、历史和告警均不参与。
-func (m *Manager) TraceGlobalDirection(ctx context.Context, source model.Host, target string, port int, family string, cfg model.TraceScheduleConfig) model.GlobalTraceDirection {
+func (m *Manager) TraceGlobalDirection(ctx context.Context, source model.Host, target string, port int, family, method string, cfg model.TraceScheduleConfig) model.GlobalTraceDirection {
 	family = strings.ToLower(strings.TrimSpace(family))
-	out := model.GlobalTraceDirection{Status: "unavailable", TargetAddr: strings.TrimSpace(target), TargetPort: port}
-	if err := GlobalTraceCapabilityError(source, family); err != nil {
+	if method == "icmp" {
+		port = 0
+	}
+	out := model.GlobalTraceDirection{Protocol: method, Status: "unavailable", TargetAddr: strings.TrimSpace(target), TargetPort: port}
+	if err := GlobalTraceCapabilityError(source, family, method); err != nil {
 		out.Error = err.Error()
 		return out
 	}
-	if out.TargetAddr == "" || port <= 0 || port > 65535 {
-		out.Error = "目标节点缺少有效入站地址或 TCP 端口"
+	if out.TargetAddr == "" || (method != "icmp" && (port <= 0 || port > 65535)) {
+		out.Error = "目标节点缺少有效的追踪地址或端口"
 		return out
 	}
 	if !m.TraceAgentOnline(source.ID) {
@@ -65,8 +92,13 @@ func (m *Manager) TraceGlobalDirection(ctx context.Context, source model.Host, t
 
 	normalizeConfig(&cfg)
 	resp, err := m.runTraceRPC(ctx, source.ID, "global", protocol.TraceRouteReq{
-		Target: out.TargetAddr, Port: port, Family: family, MaxHops: cfg.MaxHops, Queries: cfg.Queries,
+		Target: out.TargetAddr, Port: port, Protocol: method, Family: family, MaxHops: cfg.MaxHops, Queries: cfg.Queries,
 	})
+	// 防止旧 Agent 忽略新字段后把 TCP 结果错误标成 UDP 或 ICMP。
+	if (resp.Protocol != "" || len(resp.Hops) != 0) && resp.Protocol != method && !(method == "tcp" && resp.Protocol == "") {
+		out.Error = "Agent 回报的追踪协议与本轮请求不符"
+		return out
+	}
 	out.ResolvedIP = resp.ResolvedIP
 	if err != nil {
 		out.Status, out.Error = "failed", err.Error()
@@ -101,7 +133,7 @@ func (m *Manager) TraceGlobalDirection(ctx context.Context, source model.Host, t
 	}
 	if err == nil {
 		switch {
-		case resp.Reached: // Agent 仅凭 TCP 终点响应（含 RST）确认到达。
+		case resp.Reached: // 由 Agent 按本轮协议校验终点响应。
 			out.Status = "reached"
 			out.FinalRTTMs = roundTraceRTT(resp.FinalRTTMs)
 		case responded:

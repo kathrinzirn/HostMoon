@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -195,6 +196,17 @@ func (g *Gateway) RunTraceRoute(ctx context.Context, hostID string, req protocol
 	if !ok || as == nil || as.Session.IsClosed() {
 		return protocol.TraceRouteResp{RequestID: req.RequestID, Error: "agent offline"}, errors.New("agent offline")
 	}
+	// UDP 和 ICMP 只能下发给本次控制连接已明确声明支持该族协议的 Agent。
+	if req.Protocol != "" && req.Protocol != "tcp" {
+		as.mu.Lock()
+		supported := (req.Protocol == "udp" || req.Protocol == "icmp") &&
+			((req.Family == "ipv4" && slices.Contains(as.traceV4Protocols, req.Protocol)) ||
+				(req.Family == "ipv6" && slices.Contains(as.traceV6Protocols, req.Protocol)))
+		as.mu.Unlock()
+		if !supported {
+			return protocol.TraceRouteResp{RequestID: req.RequestID, Backend: "unsupported", Error: "当前 Agent 会话未声明支持该追踪协议"}, nil
+		}
+	}
 	stream, err := as.Session.Open()
 	if err != nil {
 		return protocol.TraceRouteResp{RequestID: req.RequestID, Error: err.Error()}, err
@@ -224,6 +236,9 @@ func (g *Gateway) RunTraceRoute(ctx context.Context, hostID string, req protocol
 	var resp protocol.TraceRouteResp
 	if err := json.Unmarshal(payload, &resp); err != nil {
 		return protocol.TraceRouteResp{RequestID: req.RequestID, Error: err.Error()}, err
+	}
+	if resp.RequestID != req.RequestID {
+		return protocol.TraceRouteResp{}, errors.New("路由追踪回执与请求不匹配")
 	}
 	return resp, nil
 }

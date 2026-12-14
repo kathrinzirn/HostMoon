@@ -25,7 +25,7 @@ func publicPortalQueryTool() toolDef {
 	description := "查询游客公开展示面板的脱敏概览和摘要。"
 	properties := map[string]any{}
 	// hm:if network
-	description += "支持 overview 的 full 模式、network 观测源详情及 network_series 单条和批量查询，传入 items 数组自动批量查询，上限 48 条。network_traces 仅以 source_public_id 和 public_target_id 读取已发布的四网或全球路由历史，返回服务端脱敏后的跳点。used_public_egress 为真时，终点响应来自公网出口。"
+	description += "支持 overview 的 full 模式、network 观测源详情及 network_series 单条和批量查询，传入 items 数组自动批量查询，上限 48 条。network_traces 仅以 source_public_id 和 public_target_id 读取已发布的四网或全球路由历史，返回服务端脱敏后的跳点和当轮协议 protocol，不包含端口。used_public_egress 为真时，终点响应来自公网出口。"
 	properties = publicNetworkProperties()
 	// hm:end
 	properties["action"] = map[string]any{"type": "string", "enum": publicPortalActions()}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -13,22 +14,39 @@ import (
 	"hostmoon/pkg/protocol"
 )
 
-func probeCapabilitiesPlatform() (string, string) {
-	v4 := BackendUnsupported
-	if fd, err := unix.Socket(unix.AF_INET, unix.SOCK_RAW, unix.IPPROTO_ICMP); err == nil {
-		_ = unix.Close(fd)
-		v4 = BackendTCPRawICMP
-	} else if fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, unix.IPPROTO_ICMP); err == nil {
-		_ = unix.Close(fd)
-		v4 = BackendICMPMatch
+// Darwin 不提供 SOCK_CLOEXEC，按 net.sysSocket 的做法与 Go 子进程创建互斥。
+func openTraceSocket(domain, kind, proto int) (int, error) {
+	syscall.ForkLock.RLock()
+	fd, err := unix.Socket(domain, kind, proto)
+	if err == nil {
+		unix.CloseOnExec(fd)
 	}
+	syscall.ForkLock.RUnlock()
+	return fd, err
+}
 
-	v6 := BackendUnsupported
-	if fd, err := unix.Socket(unix.AF_INET6, unix.SOCK_RAW, unix.IPPROTO_ICMPV6); err == nil {
-		_ = unix.Close(fd)
-		v6 = BackendTCPRawICMP
+// Darwin 的 ICMP 数据报套接字也会收到其他协议的 ICMP 错误引用。
+func openDarwinICMP(isV6 bool, kind int) (int, error) {
+	domain, proto := unix.AF_INET, unix.IPPROTO_ICMP
+	if isV6 {
+		domain, proto = unix.AF_INET6, unix.IPPROTO_ICMPV6
 	}
-	return v4, v6
+	return openTraceSocket(domain, kind, proto)
+}
+
+func probeCapabilitiesPlatform() (string, string) {
+	probe := func(isV6 bool) string {
+		if fd, err := openDarwinICMP(isV6, unix.SOCK_RAW); err == nil {
+			_ = unix.Close(fd)
+			return BackendTCPRawICMP
+		}
+		if fd, err := openDarwinICMP(isV6, unix.SOCK_DGRAM); err == nil {
+			_ = unix.Close(fd)
+			return BackendICMPMatch
+		}
+		return BackendUnsupported
+	}
+	return probe(false), probe(true)
 }
 
 type darwinICMPMatch struct {
@@ -55,18 +73,11 @@ type darwinICMPMatcher struct {
 }
 
 func newDarwinICMPMatcher(dstIP net.IP, dstPort uint16, isV6 bool, backend string) (*darwinICMPMatcher, error) {
-	domain := unix.AF_INET
-	proto := unix.IPPROTO_ICMP
 	sockType := unix.SOCK_DGRAM
 	if backend == BackendTCPRawICMP {
 		sockType = unix.SOCK_RAW
 	}
-	if isV6 {
-		domain = unix.AF_INET6
-		proto = unix.IPPROTO_ICMPV6
-		sockType = unix.SOCK_RAW
-	}
-	fd, err := unix.Socket(domain, sockType, proto)
+	fd, err := openDarwinICMP(isV6, sockType)
 	if err != nil {
 		return nil, err
 	}
@@ -188,9 +199,9 @@ func (m *darwinICMPMatcher) readLoop() {
 
 func runTracePlatform(ctx context.Context, reqID string, dstIP net.IP, port int, isV6 bool, maxHops, queries int, timeout time.Duration, backend string) protocol.TraceRouteResp {
 	matcher, err := newDarwinICMPMatcher(dstIP, uint16(port), isV6, backend)
-	if err != nil && !isV6 && backend == BackendTCPRawICMP {
+	if err != nil && backend == BackendTCPRawICMP {
 		backend = BackendICMPMatch
-		matcher, err = newDarwinICMPMatcher(dstIP, uint16(port), false, backend)
+		matcher, err = newDarwinICMPMatcher(dstIP, uint16(port), isV6, backend)
 	}
 	if err != nil {
 		return protocol.TraceRouteResp{
@@ -224,7 +235,7 @@ func probeOneTCPDarwin(ctx context.Context, matcher *darwinICMPMatcher, dstIP ne
 		ttlOpt = unix.IPV6_UNICAST_HOPS
 	}
 
-	fd, err := unix.Socket(domain, unix.SOCK_STREAM, 0)
+	fd, err := openTraceSocket(domain, unix.SOCK_STREAM, 0)
 	if err != nil {
 		return protocol.TraceProbeResult{}, false
 	}

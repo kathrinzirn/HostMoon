@@ -73,6 +73,7 @@ func (*agentRuntime) describeNetwork(caps *model.HostCapabilities) {
 	caps.BandwidthOK = true
 	caps.BandwidthUDPOK = true
 	caps.TraceV4Backend, caps.TraceV6Backend = nettrace.ProbeCapabilities()
+	caps.TraceV4Protocols, caps.TraceV6Protocols = nettrace.ProbeTraceProtocols()
 }
 
 func (rt *agentRuntime) isNetProbeAllowed() bool {

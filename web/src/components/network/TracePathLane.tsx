@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, CircleDashed, GitFork, Route } from 'lucide-react';
 import { fmtMs } from '../../api';
 import type { TracePathStop } from '../../utils/networkTracePath';
-import { observedASPath, traceStatusText, type TraceDirection } from '../../utils/networkTraceHistory';
+import { observedASPath, traceEndpointLabel, traceProtocolLabel, traceStatusText, type TraceDirection } from '../../utils/networkTraceHistory';
 import './trace-path.css';
 
 interface LaneProps {
@@ -127,8 +127,8 @@ export function TracePathLane({ data, stops, label, from, to, visitor, reverse, 
         <>
           <div className="space-y-1 px-3.5 pb-3 text-[11px] leading-relaxed text-[var(--hm-muted)] [overflow-wrap:anywhere]">
             <div className="font-medium text-[var(--hm-text)]">{from} → {to}</div>
-            <div>{status}{!visitor && data.target_addr && (
-              <span className="font-mono"> · {egress ? '公网出口' : '入口'} {data.target_addr.includes(':') ? `[${data.target_addr}]` : data.target_addr}{data.target_port ? `:${data.target_port}` : ''}</span>
+            <div>{traceProtocolLabel(data.protocol)} · {status}{!visitor && data.target_addr && (
+              <span className="font-mono"> · {egress ? '公网出口' : '入口'} {traceEndpointLabel(data.target_addr, data.target_port, data.protocol)}</span>
             )}</div>
             {path.length > 0 && <div className="text-[var(--route-ink)] font-mono">{path.join(' → ')}</div>}
             {!visitor && data.error && <p className="text-hm-warn">{data.error}</p>}

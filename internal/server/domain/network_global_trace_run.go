@@ -21,6 +21,9 @@ type GlobalTraceQuery struct {
 }
 
 type GlobalTraceHistory struct {
+	Protocol      string                   `json:"protocol"`              // 下一轮配置。历史条目保留采集时的实际协议和目标端口。
+	SourcePort    int                      `json:"source_port,omitempty"` // 指向观测源的目标端口（回程）
+	TargetPort    int                      `json:"target_port,omitempty"` // 指向对端的目标端口（去程）
 	Source        GlobalTraceNode          `json:"source"`
 	Target        GlobalTraceNode          `json:"target"`
 	Selected      bool                     `json:"selected"`
@@ -132,13 +135,15 @@ func (s *Service) GetGlobalTraceHistory(ctx context.Context, caller Caller, req 
 	s.useTraceEgress(&out.Source, a, cfg.PublicEgressA)
 	s.useTraceEgress(&out.Target, b, cfg.PublicEgressB)
 	origins, exists := active[l]
-	c := globalTraceCandidate(l, a, b, out.Source, out.Target, origins)
-	out.Warning = c.Warning
+	out.Protocol = cfg.Link.TraceProtocol()
+	fwd, rev := globalTraceIssues(cfg.Link, a, b, out.Source, out.Target, origins)
+	reason, warning := globalTraceAvailability(a, b, fwd, rev)
+	out.Warning = warning
 	switch {
 	case !exists:
 		out.Reason = "此地址族已没有启用的直连互测目标"
-	case c.Reason != "":
-		out.Reason = c.Reason
+	case reason != "":
+		out.Reason = reason
 	case !out.Selected:
 		out.Reason = "尚未选择这条链路。请在双向路由配置中勾选并保存。"
 	default:
@@ -150,6 +155,8 @@ func (s *Service) GetGlobalTraceHistory(ctx context.Context, caller Caller, req 
 	if source == l.B {
 		out.Source, out.Target = out.Target, out.Source
 	}
+	out.SourcePort = currentTracePort(cfg.Link, out.Source)
+	out.TargetPort = currentTracePort(cfg.Link, out.Target)
 	// 先获取运行状态再读记录，避免最后一次轮询看到空闲且漏掉刚写入的结果。
 	s.globalTraces.mu.Lock()
 	_, out.Running = s.globalTraces.running[l]
@@ -213,6 +220,7 @@ func (g *globalTraceState) busy(l model.GlobalTraceLink) error {
 // startGlobalTrace 配置写入和任务登记共用一把锁。删除选择或暂停定时会取消已登记的相应任务。
 func (s *Service) startGlobalTrace(parent context.Context, l model.GlobalTraceLink, scheduledAt time.Time) error {
 	scheduled := !scheduledAt.IsZero()
+	l = l.Key()
 	g := &s.globalTraces
 	g.mu.Lock()
 	err := g.busy(l)
@@ -259,8 +267,9 @@ func (s *Service) startGlobalTrace(parent context.Context, l model.GlobalTraceLi
 	// 与任务登记共用锁内读取的最新策略，避免并发切换 NAT 选项仍向原地址发包。
 	s.useTraceEgress(&na, a, cfg.PublicEgressA)
 	s.useTraceEgress(&nb, b, cfg.PublicEgressB)
-	if c := globalTraceCandidate(l, a, b, na, nb, origins); c.Reason != "" {
-		return fmt.Errorf("%w: %s", ErrBadRequest, c.Reason)
+	fwd, rev := globalTraceIssues(cfg.Link, a, b, na, nb, origins)
+	if reason, _ := globalTraceAvailability(a, b, fwd, rev); reason != "" {
+		return fmt.Errorf("%w: %s", ErrBadRequest, reason)
 	}
 	if g.running == nil {
 		g.running = make(map[model.GlobalTraceLink]globalTraceJob)
@@ -270,7 +279,7 @@ func (s *Service) startGlobalTrace(parent context.Context, l model.GlobalTraceLi
 	g.running[l] = globalTraceJob{cancel: cancel, scheduled: scheduled}
 	go func() {
 		defer cancel()
-		round := s.collectGlobalTrace(ctx, l, a, b, na, nb, origins)
+		round := s.collectGlobalTrace(ctx, cfg.Link, a, b, na, nb, origins)
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		delete(g.running, l)
@@ -326,27 +335,39 @@ func (s *Service) traceIPv4Egress(ctx context.Context, hostID string, canProbe b
 	return publicTraceIPv4(ip)
 }
 
+// currentTracePort 将覆盖值绑定到目的主机。默认端口始终取本轮入口，NAT 与普通入站共用规则。
+func currentTracePort(l model.GlobalTraceLink, dst GlobalTraceNode) int {
+	ep := dst.endpoint(l.Family)
+	if l.Family == "ipv4" && ep.UsePublicEgress {
+		return l.DestinationPort(dst.ID, ep.EgressPort)
+	}
+	ap, _ := netip.ParseAddrPort(ep.Inbound)
+	return l.DestinationPort(dst.ID, int(ap.Port()))
+}
+
 func (s *Service) collectGlobalTrace(ctx context.Context, l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode, origins traceOrigins) model.GlobalTraceRound {
 	cfg := s.Traces.GetConfig()
+	method := l.TraceProtocol()
 	trace := func(src model.Host, dst GlobalTraceNode, configured bool) model.GlobalTraceDirection {
-		if reason := globalTraceDirectionIssue(src, dst, l.Family, configured); reason != "" {
-			return model.GlobalTraceDirection{Status: "unavailable", Error: reason}
+		if reason := globalTraceDirectionIssue(src, dst, l.Family, method, configured); reason != "" {
+			return model.GlobalTraceDirection{Protocol: method, Status: "unavailable", Error: reason}
 		}
 		ep := dst.endpoint(l.Family)
+		port := currentTracePort(l, dst)
 		if l.Family == "ipv4" && ep.UsePublicEgress {
 			ip := s.traceIPv4Egress(ctx, dst.ID, ep.canProbeEgress)
 			if ip == "" {
-				return model.GlobalTraceDirection{Status: "unavailable", Error: "未观测到该节点的公网 IPv4 出口，请检查节点至控制端的 IPv4 连通性"}
+				return model.GlobalTraceDirection{Protocol: method, Status: "unavailable", Error: "未观测到该节点的公网 IPv4 出口，请检查节点至控制端的 IPv4 连通性"}
 			}
-			direction := s.Traces.TraceGlobalDirection(ctx, src, ip, ep.EgressPort, l.Family, cfg)
+			direction := s.Traces.TraceGlobalDirection(ctx, src, ip, port, l.Family, method, cfg)
 			direction.UsedPublicEgress = true
 			return direction
 		}
 		ap, err := netip.ParseAddrPort(ep.Inbound)
 		if err != nil || ap.Addr().Unmap().Is6() != (l.Family == "ipv6") {
-			return model.GlobalTraceDirection{Status: "unavailable", Error: "对端入口无法解析为指定地址族"}
+			return model.GlobalTraceDirection{Protocol: method, Status: "unavailable", Error: "对端入口无法解析为指定地址族"}
 		}
-		return s.Traces.TraceGlobalDirection(ctx, src, ap.Addr().String(), int(ap.Port()), l.Family, cfg)
+		return s.Traces.TraceGlobalDirection(ctx, src, ap.Addr().String(), port, l.Family, method, cfg)
 	}
 	round := model.GlobalTraceRound{CollectedAt: time.Now().UTC()}
 	var wg sync.WaitGroup

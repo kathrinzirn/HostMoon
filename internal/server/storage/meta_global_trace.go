@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"time"
@@ -14,11 +15,12 @@ var ErrGlobalTraceConflict = errors.New("双向路由配置已更新，请重新
 func (s *MetaStore) GetGlobalTraceConfig() (model.GlobalTraceConfig, error) {
 	cfg := model.GlobalTraceConfig{Links: []model.GlobalTraceLink{}, PublicEgressHostIDs: []string{}}
 	// 两份独立选择集共用同一配置版本，避免将每个出口节点与全部链路做笛卡尔积。
-	rows, err := s.ro().Query(`WITH selections(a,b,family,host_id) AS (
-			SELECT a,b,family,'' FROM global_trace_links UNION ALL
-			SELECT '','','',host_id FROM global_trace_public_egress
+	rows, err := s.ro().Query(`WITH selections(a,b,family,protocol,a_port,b_port,host_id) AS (
+			SELECT a,b,family,protocol,a_port,b_port,'' FROM global_trace_links UNION ALL
+			SELECT '','','','',0,0,host_id FROM global_trace_public_egress
 		) SELECT p.revision,p.enabled,p.interval_hours,p.updated_ms,
-		coalesce(l.a,''),coalesce(l.b,''),coalesce(l.family,''),coalesce(l.host_id,'')
+		coalesce(l.a,''),coalesce(l.b,''),coalesce(l.family,''),
+		coalesce(l.protocol,''),coalesce(l.a_port,0),coalesce(l.b_port,0),coalesce(l.host_id,'')
 		FROM global_trace_policy p LEFT JOIN selections l ON true
 		WHERE p.id=1 ORDER BY l.a,l.b,l.family,l.host_id`)
 	if err != nil {
@@ -29,7 +31,8 @@ func (s *MetaStore) GetGlobalTraceConfig() (model.GlobalTraceConfig, error) {
 		var updated int64
 		var l model.GlobalTraceLink
 		var hostID string
-		if err := rows.Scan(&cfg.Revision, &cfg.Enabled, &cfg.IntervalHours, &updated, &l.A, &l.B, &l.Family, &hostID); err != nil {
+		if err := rows.Scan(&cfg.Revision, &cfg.Enabled, &cfg.IntervalHours, &updated,
+			&l.A, &l.B, &l.Family, &l.Protocol, &l.APort, &l.BPort, &hostID); err != nil {
 			return cfg, err
 		}
 		if updated > 0 {
@@ -70,13 +73,13 @@ func (s *MetaStore) SaveGlobalTraceConfig(cfg model.GlobalTraceConfig) (model.Gl
 	if _, err := tx.Exec(`DELETE FROM global_trace_links`); err != nil {
 		return zero, err
 	}
-	stmt, err := tx.Prepare(`INSERT INTO global_trace_links(a,b,family) VALUES(?,?,?)`)
+	stmt, err := tx.Prepare(`INSERT INTO global_trace_links(a,b,family,protocol,a_port,b_port) VALUES(?,?,?,?,?,?)`)
 	if err != nil {
 		return zero, err
 	}
 	defer stmt.Close()
 	for _, l := range cfg.Links {
-		if _, err = stmt.Exec(l.A, l.B, l.Family); err != nil {
+		if _, err = stmt.Exec(l.A, l.B, l.Family, l.Protocol, l.APort, l.BPort); err != nil {
 			return zero, err
 		}
 	}
@@ -96,6 +99,7 @@ func (s *MetaStore) SaveGlobalTraceConfig(cfg model.GlobalTraceConfig) (model.Gl
 }
 
 type GlobalTracePolicy struct {
+	Link          model.GlobalTraceLink
 	Selected      bool
 	Enabled       bool
 	IntervalHours int
@@ -106,17 +110,19 @@ type GlobalTracePolicy struct {
 
 // GlobalTracePolicyForLink 在任务登记前以主键复核选择、间隔和最近一轮，防止候选列表被手动运行或并发更新抢先。
 func (s *MetaStore) GlobalTracePolicyForLink(l model.GlobalTraceLink) (GlobalTracePolicy, error) {
-	var p GlobalTracePolicy
-	err := s.ro().QueryRow(`SELECT enabled,interval_hours,
-		EXISTS(SELECT 1 FROM global_trace_links WHERE a=?1 AND b=?2 AND family=?3),
+	p := GlobalTracePolicy{Link: l.Key()}
+	err := s.ro().QueryRow(`SELECT p.enabled,p.interval_hours,l.a IS NOT NULL,
+		coalesce(l.protocol,''),coalesce(l.a_port,0),coalesce(l.b_port,0),
 		EXISTS(SELECT 1 FROM global_trace_public_egress WHERE host_id=?1 AND ?3='ipv4'),
 		EXISTS(SELECT 1 FROM global_trace_public_egress WHERE host_id=?2 AND ?3='ipv4'),
 		COALESCE((SELECT collected_ms FROM global_trace_history WHERE a=?1 AND b=?2 AND family=?3 ORDER BY collected_ms DESC LIMIT 1),0)
-		FROM global_trace_policy WHERE id=1`, l.A, l.B, l.Family).Scan(&p.Enabled, &p.IntervalHours, &p.Selected, &p.PublicEgressA, &p.PublicEgressB, &p.LastMS)
+		FROM global_trace_policy p LEFT JOIN global_trace_links l ON l.a=?1 AND l.b=?2 AND l.family=?3
+		WHERE p.id=1`, p.Link.A, p.Link.B, p.Link.Family).Scan(&p.Enabled, &p.IntervalHours, &p.Selected,
+		&p.Link.Protocol, &p.Link.APort, &p.Link.BPort, &p.PublicEgressA, &p.PublicEgressB, &p.LastMS)
 	return p, err
 }
 
-// DueGlobalTraces 利用每条链路的时间索引判断到期时间，重启后不重复跑已完成的链路。
+// DueGlobalTraces 只返回到期链路的主键，下发前再读取最新协议和端口。
 func (s *MetaStore) DueGlobalTraces(now time.Time) ([]model.GlobalTraceLink, error) {
 	rows, err := s.ro().Query(`SELECT l.a,l.b,l.family,
 		COALESCE((SELECT h.collected_ms FROM global_trace_history h
@@ -178,6 +184,9 @@ func (s *MetaStore) ListGlobalTraces(sourceID, peerID, family string, limit int)
 		if err := json.Unmarshal(data, &item); err != nil {
 			return nil, err
 		}
+		// 早期记录统一使用 TCP，不能套用这条链路现在的配置。
+		item.Forward.Protocol = cmp.Or(item.Forward.Protocol, "tcp")
+		item.Reverse.Protocol = cmp.Or(item.Reverse.Protocol, "tcp")
 		if sourceID == link.B {
 			item.Forward, item.Reverse = item.Reverse, item.Forward
 		}

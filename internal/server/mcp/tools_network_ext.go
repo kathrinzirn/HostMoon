@@ -32,13 +32,16 @@ func globalTraceConfigSchema() map[string]any {
 			"interval_hours":         map[string]any{"type": "integer", "minimum": 1, "maximum": 168, "description": "每条双向链路的采集间隔，单位为小时"},
 			"public_egress_host_ids": traceEgressHostsSchema("反向路由追踪使用公网出口的完整节点名单。仅影响指向这些节点的 IPv4 追踪，不修改入站或 IPv6。省略保留，[] 全关。"),
 			"links": map[string]any{
-				"type": "array", "description": "candidates 中选定的纳管直连链路。相同地址族的 A↔B 去重。传 [] 并关闭定时以清空。",
+				"type": "array", "description": "candidates 中选定的纳管直连链路。同主机对同地址族的镜像合并，端口跟随主机，冲突时拒绝。旧客户端仅交 a、b、family 时保留已有设置。显式 protocol=tcp 配合两个 0 恢复默认。传 [] 并关闭定时以清空。",
 				"items": map[string]any{
 					"type": "object", "additionalProperties": false, "required": []string{"a", "b", "family"},
 					"properties": map[string]any{
-						"a":      map[string]any{"type": "string", "minLength": 1, "description": "纳管主机 A 的 ID"},
-						"b":      map[string]any{"type": "string", "minLength": 1, "description": "不同的纳管主机 B 的 ID"},
-						"family": map[string]any{"type": "string", "enum": []string{"ipv4", "ipv6"}, "description": "去回程共用的地址族"},
+						"a":        map[string]any{"type": "string", "minLength": 1, "description": "纳管主机 A 的 ID"},
+						"b":        map[string]any{"type": "string", "minLength": 1, "description": "不同的纳管主机 B 的 ID"},
+						"family":   map[string]any{"type": "string", "enum": []string{"ipv4", "ipv6"}, "description": "去回程共用的地址族"},
+						"protocol": map[string]any{"type": "string", "enum": []string{"tcp", "udp", "icmp"}, "description": "双向共用的 NextTrace 追踪模式，新链路默认 tcp，icmp 不使用端口。至少一个方向须支持所选模式。"},
+						"a_port":   map[string]any{"type": "integer", "minimum": 0, "maximum": 65535, "description": "主机 A 的目标端口（B → A），1–65535。0 表示跟随 A 的 Agent 宣告或监听端口，ICMP 时保留但不使用。"},
+						"b_port":   map[string]any{"type": "integer", "minimum": 0, "maximum": 65535, "description": "主机 B 的目标端口（A → B），1–65535。0 表示跟随 B 的 Agent 宣告或监听端口，ICMP 时保留但不使用。"},
 					},
 				},
 			},
@@ -106,7 +109,7 @@ func networkExtTools() []toolDef {
 		{
 			Name:     "network_trace_manage",
 			MinScope: model.ScopeReadOnly,
-			Description: "管理全球网络双向路由、中国四网路由与跳点 IP 地理位置人工标定。全球网络用 get_global_settings / set_global_settings 预览节点坐标、候选方向，配置链路和 NAT 公网出口（全局 admin_full）。history / run 同传两端主机 ID 与地址族，used_public_egress 表明当次追踪到公网出口。四网支持查询最新追踪（list_latest）、历史记录（history）、" +
+			Description: "管理全球网络双向路由、中国四网路由与跳点 IP 地理位置人工标定。全球网络用 get_global_settings / set_global_settings 读取候选方向的可用协议 from_a、from_b，按 global_config.links 配置 TCP、UDP 或 ICMP 和两端各自的目标端口，还可设置 NAT 公网出口（全局 admin_full）。history / run 同传两端主机 ID 与地址族，使用已保存的配置。history 的 protocol、source_port、target_port 表示当前设置，items 中按方向返回实测协议、目标和 used_public_egress。四网支持查询最新追踪（list_latest）、历史记录（history）、" +
 				"手动触发单线/全量追踪（run，ops_standard）、检测节点追踪能力（nodes_status）、" +
 				"管理 IP 地理位置人工标定覆写（list_geo_overrides / upsert_geo_override / delete_geo_override）、" +
 				"读写路由追踪调度配置与测试 API v4 Token（get_settings / set_settings / test_v4_token）。",

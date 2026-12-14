@@ -4179,8 +4179,8 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       size="xs" mono aria-label="双向路由协议栈" value={activeTrace.family}
       onChange={family => setTraceSelection({ ...activeTrace, family })}
       options={[
-        { value: 'ipv4', label: 'IPv4', title: 'IPv4 · TCP 直连' },
-        { value: 'ipv6', label: 'IPv6', title: 'IPv6 · TCP 直连' },
+        { value: 'ipv4', label: 'IPv4', title: 'IPv4 双向路由' },
+        { value: 'ipv6', label: 'IPv6', title: 'IPv6 双向路由' },
       ]}
     />
   );

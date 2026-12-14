@@ -222,6 +222,12 @@ func (s *MetaStore) ensureDefaultNetHealthAlertRule() error {
 
 // 版本 7 和 8 只在路由追踪真正可用时登记。关闭模块不会修改已有的路由记录。
 func (s *MetaStore) migrateNetworkTraces() error {
+	// 新建和升级共用列定义，旧服务只写入链路主键时沿用 TCP 和自动端口。
+	const (
+		traceProtocol = "TEXT NOT NULL DEFAULT '' CHECK(protocol IN ('','tcp','udp','icmp'))"
+		traceAPort    = "INTEGER NOT NULL DEFAULT 0 CHECK(typeof(a_port)='integer' AND a_port BETWEEN 0 AND 65535)"
+		traceBPort    = "INTEGER NOT NULL DEFAULT 0 CHECK(typeof(b_port)='integer' AND b_port BETWEEN 0 AND 65535)"
+	)
 	for _, stmt := range []string{
 		// 全球链路按主机对与地址族存储。保留已移除链路的历史，删除任一主机时一并清理。
 		`CREATE TABLE IF NOT EXISTS global_trace_policy (
@@ -239,6 +245,9 @@ func (s *MetaStore) migrateNetworkTraces() error {
 			a TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
 			b TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
 			family TEXT NOT NULL CHECK(family IN ('ipv4','ipv6')),
+			protocol ` + traceProtocol + `,
+			a_port ` + traceAPort + `,
+			b_port ` + traceBPort + `,
 			CHECK(a < b),
 			PRIMARY KEY(a,b,family)
 		) WITHOUT ROWID;`,
@@ -325,11 +334,16 @@ func (s *MetaStore) migrateNetworkTraces() error {
 			return fmt.Errorf("migrate network traces: %w", err)
 		}
 	}
-	if err := s.ensureColumn("net_traces", "target_port", "INTEGER NOT NULL DEFAULT 0"); err != nil {
-		return err
-	}
-	if err := s.ensureColumn("net_traces", "route_path", "TEXT NOT NULL DEFAULT ''"); err != nil {
-		return err
+	for _, u := range []struct{ table, col, def string }{
+		{"global_trace_links", "protocol", traceProtocol},
+		{"global_trace_links", "a_port", traceAPort},
+		{"global_trace_links", "b_port", traceBPort},
+		{"net_traces", "target_port", "INTEGER NOT NULL DEFAULT 0"},
+		{"net_traces", "route_path", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := s.ensureColumn(u.table, u.col, u.def); err != nil {
+			return err
+		}
 	}
 	for _, stmt := range []string{
 		`CREATE INDEX IF NOT EXISTS idx_net_traces_changed ON net_traces(source_host_id,collected_at DESC) WHERE success=1 AND changed_from!='';`,

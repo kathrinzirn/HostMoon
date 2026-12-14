@@ -16,6 +16,10 @@ import (
 const (
 	BackendTCPRawICMP  = "tcp_raw_icmp"
 	BackendTCPRecvErr  = "tcp_recverr"
+	BackendUDPRecvErr  = "udp_recverr"
+	BackendUDPMatch    = "udp_icmp_match"
+	BackendICMPRecvErr = "icmp_recverr"
+	BackendICMPRaw     = "icmp_raw"
 	BackendICMPMatch   = "icmp_match"
 	BackendUnsupported = "unsupported"
 
@@ -33,16 +37,42 @@ const (
 	silentHopEarlyStopAfter = 2
 )
 
-// ProbeCapabilities 返回本节点针对 IPv4 和 IPv6 各自实际可用的内置路由追踪后端。
+// ProbeCapabilities 保留旧版能力上报的语义，只返回 IPv4 和 IPv6 的 TCP 追踪后端。
 func ProbeCapabilities() (v4Backend, v6Backend string) {
 	return probeCapabilitiesPlatform()
+}
+
+// ProbeTraceProtocols 逐地址族试开实际探测所需的套接字和选项，不发送探测包。
+func ProbeTraceProtocols() (v4, v6 []string) {
+	tcp4, tcp6 := ProbeCapabilities()
+	protocols := func(isV6 bool, tcpBackend string) []string {
+		var available []string
+		if tcpBackend != "" && tcpBackend != BackendUnsupported {
+			available = append(available, "tcp")
+		}
+		for _, method := range []string{"udp", "icmp"} {
+			if probeDatagramBackend(method, isV6) != BackendUnsupported {
+				available = append(available, method)
+			}
+		}
+		return available
+	}
+	return protocols(false, tcp4), protocols(true, tcp6)
 }
 
 // Run 执行一次内置纯 Go 路由追踪，受调用方 ctx 与参数硬上限约束。
 func Run(ctx context.Context, req protocol.TraceRouteReq) protocol.TraceRouteResp {
 	resp := protocol.TraceRouteResp{
 		RequestID: req.RequestID,
-		Protocol:  "tcp",
+		Protocol:  strings.ToLower(strings.TrimSpace(req.Protocol)),
+	}
+	switch resp.Protocol {
+	case "":
+		resp.Protocol = "tcp"
+	case "tcp", "udp", "icmp":
+	default:
+		resp.Error = fmt.Sprintf("不支持的路由追踪协议 %q，仅支持 TCP、UDP、ICMP", req.Protocol)
+		return resp
 	}
 
 	target := strings.TrimSpace(req.Target)
@@ -61,8 +91,14 @@ func Run(ctx context.Context, req protocol.TraceRouteReq) protocol.TraceRouteRes
 	isV6 := family == "ipv6"
 
 	port := req.Port
-	if port < 1 || port > 65535 {
-		resp.Error = "请填写路由追踪目标 TCP 端口（1–65535）"
+	if resp.Protocol == "icmp" {
+		port = 0
+	} else if port < 1 || port > 65535 {
+		resp.Error = fmt.Sprintf("请填写路由追踪目标 %s 端口（1–65535）", strings.ToUpper(resp.Protocol))
+		return resp
+	}
+	if err := ctx.Err(); err != nil {
+		resp.Error = "路由追踪已取消或超时: " + err.Error()
 		return resp
 	}
 	maxHops := req.MaxHops
@@ -96,14 +132,17 @@ func Run(ctx context.Context, req protocol.TraceRouteReq) protocol.TraceRouteRes
 		timeoutMs = maxTraceTimeoutMs
 	}
 
-	v4Cap, v6Cap := ProbeCapabilities()
-	backend := v4Cap
-	if isV6 {
-		backend = v6Cap
+	if resp.Protocol == "tcp" {
+		v4Cap, v6Cap := ProbeCapabilities()
+		resp.Backend = v4Cap
+		if isV6 {
+			resp.Backend = v6Cap
+		}
+	} else {
+		resp.Backend = probeDatagramBackend(resp.Protocol, isV6)
 	}
-	resp.Backend = backend
-	if backend == "" || backend == BackendUnsupported {
-		resp.Error = fmt.Sprintf("此节点当前不支持 %s TCP 路由追踪", strings.ToUpper(family))
+	if resp.Backend == "" || resp.Backend == BackendUnsupported {
+		resp.Error = fmt.Sprintf("此节点当前不支持 %s %s 路由追踪", strings.ToUpper(family), strings.ToUpper(resp.Protocol))
 		return resp
 	}
 
@@ -114,7 +153,11 @@ func Run(ctx context.Context, req protocol.TraceRouteReq) protocol.TraceRouteRes
 	}
 	resp.ResolvedIP = dstIP.String()
 
-	return runTracePlatform(ctx, req.RequestID, dstIP, port, isV6, maxHops, queries, time.Duration(timeoutMs)*time.Millisecond, backend)
+	timeout := time.Duration(timeoutMs) * time.Millisecond
+	if resp.Protocol != "tcp" {
+		return runDatagramTrace(ctx, resp, dstIP, port, isV6, maxHops, queries, timeout)
+	}
+	return runTracePlatform(ctx, req.RequestID, dstIP, port, isV6, maxHops, queries, timeout, resp.Backend)
 }
 
 func resolveTargetIP(ctx context.Context, target string, isV6 bool) (net.IP, error) {
@@ -177,6 +220,7 @@ func probeRouteLocalIP(dstIP net.IP, port int, isV6 bool) net.IP {
 // 只要收到过任意回包则跑满全部 queries 次，确保丢包率与多路径 RTT 统计准确。
 func probeSingleHop(ctx context.Context, ttl, queries int, probeOne func(int) (protocol.TraceProbeResult, bool)) protocol.TraceRawHop {
 	hop := protocol.TraceRawHop{TTL: ttl}
+	timeouts := 0
 	for q := 0; q < queries; q++ {
 		if ctx.Err() != nil {
 			break
@@ -186,9 +230,12 @@ func probeSingleHop(ctx context.Context, ttl, queries int, probeOne func(int) (p
 		}
 		if p, ok := probeOne(ttl); ok {
 			hop.Probes = append(hop.Probes, p)
+		} else if ctx.Err() == nil {
+			timeouts++
 		}
 	}
-	hop.Timeout = len(hop.Probes) == 0
+	// 取消或发送失败时不把尚未完成的探测记成丢包；已收到的回包仍保留。
+	hop.Timeout = len(hop.Probes) == 0 && timeouts >= min(queries, silentHopEarlyStopAfter)
 	return hop
 }
 
@@ -227,6 +274,9 @@ func runHopBatches(ctx context.Context, maxHops, queries int, probeOne func(int)
 
 		reached := false
 		for _, h := range batchRes {
+			if !h.Timeout && len(h.Probes) == 0 {
+				continue
+			}
 			allHops = append(allHops, h)
 			if h.Timeout {
 				consecutiveSilent++
@@ -260,16 +310,19 @@ func runHopBatches(ctx context.Context, maxHops, queries int, probeOne func(int)
 	return allHops
 }
 
-// finalizeTraceResp 根据按 TTL 排好序的原始跳汇总最终结果：
-// 1. 仅当有明确 TCP 终点响应（Reach=true）时截断到首个到达跳并填写 FinalRTTMs；
-// 2. 去掉末尾连续无响应的尾部静默跳，保留中间静默跳 *。
+// finalizeTraceResp 保留现有 TCP 后端的汇总入口。
 func finalizeTraceResp(reqID, resolvedIP, backend string, hops []protocol.TraceRawHop) protocol.TraceRouteResp {
-	resp := protocol.TraceRouteResp{
+	return finalizeTraceHops(protocol.TraceRouteResp{
 		RequestID:  reqID,
 		ResolvedIP: resolvedIP,
 		Protocol:   "tcp",
 		Backend:    backend,
-	}
+	}, hops)
+}
+
+// finalizeTraceHops 只在明确到达终点时截断并填写 FinalRTTMs。
+// 裁掉末尾连续无响应的静默跳，保留中间的静默跳。
+func finalizeTraceHops(resp protocol.TraceRouteResp, hops []protocol.TraceRawHop) protocol.TraceRouteResp {
 	cutIdx := len(hops)
 	for i, h := range hops {
 		var bestRTT float64
@@ -329,7 +382,7 @@ func parseLinuxSockExtendedErr(data []byte, isV6 bool) (net.IP, bool, bool) {
 			return nil, false, false
 		}
 		// ICMPv4 Time Exceeded in transit (type=11, code=0) 或 Destination Unreachable (type=3)
-		if !((eeType == 11 && eeCode == 0) || eeType == 3) {
+		if !isTraceICMPError(eeType, eeCode, false) {
 			return nil, false, false
 		}
 		if len(data) < 24 {
@@ -347,7 +400,7 @@ func parseLinuxSockExtendedErr(data []byte, isV6 bool) (net.IP, bool, bool) {
 		return nil, false, false
 	}
 	// ICMPv6 Hop Limit Exceeded (type=3, code=0) / Dest Unreachable (type=1) / Packet Too Big (type=2)
-	if !((eeType == 3 && eeCode == 0) || eeType == 1 || eeType == 2) {
+	if !isTraceICMPError(eeType, eeCode, true) {
 		return nil, false, false
 	}
 	if len(data) < 40 {
@@ -355,127 +408,95 @@ func parseLinuxSockExtendedErr(data []byte, isV6 bool) (net.IP, bool, bool) {
 	}
 	ip := make(net.IP, 16)
 	copy(ip, data[24:40])
-	if ip.IsUnspecified() {
+	if ip.IsUnspecified() || ip.To4() != nil {
 		return nil, false, false
 	}
 	return ip, true, true
 }
 
-// parseICMPv4EmbeddedTCP 从 ICMPv4（含或不含外层 IPv4 头）Time Exceeded (code=0) / Dest Unreachable 报文中，
-// 提取引用的原始 TCP 完整四元组（origSrcIP, origDstIP, srcPort, dstPort），用于精准关联本机 TCP 探针。
-func parseICMPv4EmbeddedTCP(pkt []byte) (srcIP, dstIP net.IP, srcPort, dstPort uint16, ok bool) {
-	// RAW socket 及部分 DGRAM 接口会携带外层 IPv4 头（首字节高 4 位为 4）
-	if len(pkt) >= 20 && (pkt[0]>>4) == 4 {
+// 只采纳传输中 TTL/HopLimit 耗尽、目的不可达和 IPv6 Packet Too Big。
+func isTraceICMPError(typ, code byte, isV6 bool) bool {
+	if isV6 {
+		return (typ == 3 && code == 0) || typ == 1 || (typ == 2 && code == 0)
+	}
+	return (typ == 11 && code == 0) || typ == 3
+}
+
+// 部分 IPv4 套接字保留外层 IP 头。IPv6 接口始终从 ICMPv6 头开始。
+func icmpMessage(pkt []byte, isV6 bool) []byte {
+	if !isV6 && len(pkt) > 0 && pkt[0]>>4 == 4 {
 		ihl := int(pkt[0]&0x0f) * 4
-		if ihl < 20 || len(pkt) <= ihl {
-			return nil, nil, 0, 0, false
+		if ihl < 20 || len(pkt) < ihl {
+			return nil
 		}
 		pkt = pkt[ihl:]
 	}
-	// ICMP 头 8 字节 + 原始 IPv4 头至少 20 字节 + 原始 TCP 头前 4 字节（srcPort + dstPort）
-	if len(pkt) < 8+20+4 {
-		return nil, nil, 0, 0, false
+	if len(pkt) < 8 {
+		return nil
 	}
-	icmpType := pkt[0]
-	icmpCode := pkt[1]
-	if !((icmpType == 11 && icmpCode == 0) || icmpType == 3) {
-		return nil, nil, 0, 0, false
-	}
-	origIP := pkt[8:]
-	if (origIP[0] >> 4) != 4 {
-		return nil, nil, 0, 0, false
-	}
-	origIHL := int(origIP[0]&0x0f) * 4
-	if origIHL < 20 || len(origIP) < origIHL+4 {
-		return nil, nil, 0, 0, false
-	}
-	// 丢弃非首片分片（IPv4 frag offset != 0）
-	fragOff := binary.BigEndian.Uint16(origIP[6:8]) & 0x1fff
-	if fragOff != 0 {
-		return nil, nil, 0, 0, false
-	}
-	// 原始传输层协议必须是 TCP (6)
-	if origIP[9] != 6 {
-		return nil, nil, 0, 0, false
-	}
-	sip := make(net.IP, 4)
-	copy(sip, origIP[12:16])
-	dip := make(net.IP, 4)
-	copy(dip, origIP[16:20])
-	tcpHdr := origIP[origIHL:]
-	srcPort = binary.BigEndian.Uint16(tcpHdr[0:2])
-	dstPort = binary.BigEndian.Uint16(tcpHdr[2:4])
-	return sip, dip, srcPort, dstPort, true
+	return pkt
 }
 
-// parseICMPv6EmbeddedTCP 解析 ICMPv6 错误报文（Type 3 code 0 / Type 1 / Type 2）中引用的内层 IPv6 + 扩展头 + TCP 完整四元组。
-// 有界遍历最多 8 个 IPv6 扩展头，丢弃截断引用和非首片分片。
-func parseICMPv6EmbeddedTCP(pkt []byte) (srcIP, dstIP net.IP, srcPort, dstPort uint16, ok bool) {
-	// ICMPv6 头 8 字节 + 内层固定 40 字节 IPv6 头 + 至少 4 字节 TCP 端口
-	if len(pkt) < 8+40+4 {
-		return nil, nil, 0, 0, false
+// parseICMPQuote 提取 ICMP 错误引用的原包。返回值借用接收缓冲区，须在下一次读取前完成匹配。
+func parseICMPQuote(msg []byte, isV6 bool, wantProto byte) (src, dst net.IP, transport []byte) {
+	if len(msg) < 8 || !isTraceICMPError(msg[0], msg[1], isV6) {
+		return nil, nil, nil
 	}
-	icmpType := pkt[0]
-	icmpCode := pkt[1]
-	if !((icmpType == 3 && icmpCode == 0) || icmpType == 1 || icmpType == 2) {
-		return nil, nil, 0, 0, false
-	}
-	orig := pkt[8:]
-	if (orig[0] >> 4) != 6 {
-		return nil, nil, 0, 0, false
-	}
-	nextHdr := orig[6]
-	sip := make(net.IP, 16)
-	copy(sip, orig[8:24])
-	dip := make(net.IP, 16)
-	copy(dip, orig[24:40])
-
-	off := 40
-	const maxExtHops = 8
-	for step := 0; step < maxExtHops; step++ {
-		if nextHdr == 6 { // TCP
-			if len(orig) < off+4 {
-				return nil, nil, 0, 0, false
-			}
-			srcPort = binary.BigEndian.Uint16(orig[off : off+2])
-			dstPort = binary.BigEndian.Uint16(orig[off+2 : off+4])
-			return sip, dip, srcPort, dstPort, true
+	orig := msg[8:]
+	if !isV6 {
+		if len(orig) < 20 || orig[0]>>4 != 4 || orig[9] != wantProto {
+			return nil, nil, nil
 		}
-		switch nextHdr {
+		ihl := int(orig[0]&0x0f) * 4
+		if ihl < 20 || len(orig) < ihl || binary.BigEndian.Uint16(orig[6:8])&0x1fff != 0 {
+			return nil, nil, nil
+		}
+		return orig[12:16], orig[16:20], orig[ihl:]
+	}
+	if len(orig) < 40 || orig[0]>>4 != 6 {
+		return nil, nil, nil
+	}
+	next, off := orig[6], 40
+	// 有界遍历扩展头，丢弃截断引用和非首片分片。
+	for step := 0; next != wantProto; step++ {
+		if step >= 8 || len(orig) < off+8 {
+			return nil, nil, nil
+		}
+		var size int
+		switch next {
 		case 0, 43, 60: // Hop-by-Hop, Routing, Destination Options
-			if len(orig) < off+2 {
-				return nil, nil, 0, 0, false
+			size = (int(orig[off+1]) + 1) * 8
+		case 44: // Fragment
+			if binary.BigEndian.Uint16(orig[off+2:off+4])>>3 != 0 {
+				return nil, nil, nil
 			}
-			extLen := (int(orig[off+1]) + 1) * 8
-			if extLen <= 0 || len(orig) < off+extLen {
-				return nil, nil, 0, 0, false
-			}
-			nextHdr = orig[off]
-			off += extLen
-		case 44: // Fragment Header (8B)
-			if len(orig) < off+8 {
-				return nil, nil, 0, 0, false
-			}
-			// Fragment Offset 在高 13 位，非首片不含 TCP 端口直接丢弃
-			fragOff := binary.BigEndian.Uint16(orig[off+2:off+4]) >> 3
-			if fragOff != 0 {
-				return nil, nil, 0, 0, false
-			}
-			nextHdr = orig[off]
-			off += 8
-		case 51: // Authentication Header (AH)
-			if len(orig) < off+2 {
-				return nil, nil, 0, 0, false
-			}
-			extLen := (int(orig[off+1]) + 2) * 4
-			if extLen <= 0 || len(orig) < off+extLen {
-				return nil, nil, 0, 0, false
-			}
-			nextHdr = orig[off]
-			off += extLen
+			size = 8
+		case 51: // Authentication Header
+			size = (int(orig[off+1]) + 2) * 4
 		default:
-			return nil, nil, 0, 0, false
+			return nil, nil, nil
 		}
+		if len(orig) < off+size {
+			return nil, nil, nil
+		}
+		next = orig[off]
+		off += size
 	}
-	return nil, nil, 0, 0, false
+	return orig[8:24], orig[24:40], orig[off:]
+}
+
+func parseICMPEmbeddedTCP(pkt []byte, isV6 bool) (srcIP, dstIP net.IP, srcPort, dstPort uint16, ok bool) {
+	srcIP, dstIP, tcp := parseICMPQuote(icmpMessage(pkt, isV6), isV6, 6)
+	if len(tcp) < 4 {
+		return nil, nil, 0, 0, false
+	}
+	return srcIP, dstIP, binary.BigEndian.Uint16(tcp[:2]), binary.BigEndian.Uint16(tcp[2:4]), true
+}
+
+func parseICMPv4EmbeddedTCP(pkt []byte) (net.IP, net.IP, uint16, uint16, bool) {
+	return parseICMPEmbeddedTCP(pkt, false)
+}
+
+func parseICMPv6EmbeddedTCP(pkt []byte) (net.IP, net.IP, uint16, uint16, bool) {
+	return parseICMPEmbeddedTCP(pkt, true)
 }

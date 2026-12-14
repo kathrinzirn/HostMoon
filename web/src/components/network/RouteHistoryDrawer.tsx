@@ -3,11 +3,11 @@ import { ArrowLeftRight, ListTree, RefreshCw, Route, Settings2, Waypoints } from
 import { apiFetch, fmtMs, fmtTime } from '../../api';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useVisibilityRefresh } from '../../hooks/useVisibilityRefresh';
-import type { GlobalTraceFamily, GlobalTraceNode } from '../../utils/networkGlobalTrace';
+import { globalTraceInboundAddress, type GlobalTraceFamily, type GlobalTraceNode } from '../../utils/networkGlobalTrace';
 import { formatFamilyLabel } from '../../utils/networkLabels';
 import { buildTracePath } from '../../utils/networkTracePath';
 import {
-  compareTraceRound, traceEgressNotice, traceStatusText,
+  compareTraceRound, traceEgressNotice, traceEndpointLabel, traceProtocolLabel, traceStatusText,
   type RouteHistory, type TraceDirection, type TraceLink, type TraceRound,
 } from '../../utils/networkTraceHistory';
 import { SegmentedControl } from '../SegmentedControl';
@@ -33,7 +33,9 @@ interface PublicRouteProps extends Props {
 
 type GlobalRouteProps = Props & TraceLink & { familyPicker: ReactNode };
 
-function EndpointNote({ node, family }: { node?: GlobalTraceNode; family: GlobalTraceFamily }) {
+function EndpointNote({ node, family, port, protocol }: {
+  node?: GlobalTraceNode; family: GlobalTraceFamily; port?: number; protocol?: RouteHistory['protocol'];
+}) {
   const ep = node?.[family];
   if (!node || !ep) return null;
   if (family === 'ipv4' && ep.use_public_egress) {
@@ -43,12 +45,14 @@ function EndpointNote({ node, family }: { node?: GlobalTraceNode; family: Global
         <span className="font-semibold">{node.name}</span>
         <span className="text-hm-accent" title="追踪至公网出口，无法确认内网主机是否可达">当前公网出口</span>
         <span className="font-mono">
-          {ep.egress || '采集时获取'}{ep.egress && ep.egress_port ? `:${ep.egress_port}` : ''}
+          {ep.egress ? traceEndpointLabel(ep.egress, port ?? ep.egress_port, protocol) : '采集时获取'}
         </span>
         {source && <span className="text-[var(--hm-muted)]">{source}</span>}
       </div>
     );
   }
+  const host = globalTraceInboundAddress(ep.inbound) ?? '';
+  const entry = protocol === 'icmp' || port ? traceEndpointLabel(host, port, protocol) : ep.inbound;
   if (ep.native_ipv6) return (
     <div className="text-[var(--hm-muted)] [overflow-wrap:anywhere]" title="入口与控制连接地址一致，可达性以终点响应为准">
       <strong>{node.name}</strong> · 原生 IPv6
@@ -61,7 +65,7 @@ function EndpointNote({ node, family }: { node?: GlobalTraceNode; family: Global
       {ep.nat && <span title="NAT 节点的入口与出口可能不同">NAT</span>}
       {ep.mismatch && <span className="text-hm-warn">出入口 IP 不同</span>}
       <span title={ep.private ? '跨网追踪请核对映射地址和端口' : undefined}>
-        {ep.private ? '当前内网入口' : '当前入口'} <span className="font-mono">{ep.inbound || '不可用'}</span>
+        {ep.private ? '当前内网入口' : '当前入口'} <span className="font-mono">{entry || '不可用'}</span>
       </span>
       <span title="控制端观测到的出口">出口 <span className="font-mono">{ep.egress || '未知'}</span></span>
     </div>
@@ -206,6 +210,9 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
     return { round, forward, reverse, maxRtt };
   }, [selected, visitor]);
   const both = !!round?.reverse;
+  const currentMethod = traceProtocolLabel(history?.protocol);
+  const recordedMethod = traceProtocolLabel(round?.forward.protocol);
+  const actionTitle = `立即追踪 · ${currentMethod}`;
   const detailButton = round && (
     <button className="hm-route-action" type="button" onClick={() => setDetail(v => !v)} aria-pressed={detail}
       aria-label="逐跳明细" title={detail ? '返回路径概览' : '逐跳明细'}>
@@ -219,12 +226,14 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
   );
   const picker = round ? (
     <SelectDropdown
-      title={`采集历史 · ${fmtTime(round.collected_at)}`} sheetTitle="采集历史" className="min-w-0 max-w-full"
+      title={`采集历史 · ${fmtTime(round.collected_at)} · ${recordedMethod}`} sheetTitle="采集历史" className="min-w-0 max-w-full"
       buttonClassName="!text-xs tabular-nums !px-2.5"
       value={round.collected_at} onChange={v => setSelectedAt(v === items[0].collected_at ? '' : v)}
       options={items.map((r, index) => ({
-        value: r.collected_at, label: fmtTime(r.collected_at).replace(`${new Date().getFullYear()}/`, ''),
-        sublabel: (index === 0 ? '最新 · ' : '') + [directionSummary(r.forward), r.reverse && directionSummary(r.reverse)].filter(Boolean).join(' ↔ '),
+        value: r.collected_at,
+        label: (traceProtocolLabel(r.forward.protocol) === 'TCP' ? '' : `${traceProtocolLabel(r.forward.protocol)} · `) +
+          fmtTime(r.collected_at).replace(`${new Date().getFullYear()}/`, ''),
+        sublabel: (index === 0 ? '最新 · ' : '') + (traceProtocolLabel(r.forward.protocol) === 'TCP' ? 'TCP · ' : '') + [directionSummary(r.forward), r.reverse && directionSummary(r.reverse)].filter(Boolean).join(' ↔ '),
       }))}
     />
   ) : null;
@@ -246,9 +255,15 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
           {busy && <p role="status" className="sr-only">采集完成后自动刷新</p>}
           {!visitor && (detail || !round) && (
             <div className="space-y-1.5 px-1 text-[11px] leading-relaxed empty:hidden [overflow-wrap:anywhere]">
-              {history.selected && <p className="text-[var(--hm-muted)]">{history.scheduled ? `每 ${history.interval_hours} 小时` : '仅手动'}</p>}
-              <EndpointNote node={history.source} family={family} />
-              <EndpointNote node={history.target} family={family} />
+              {history.selected && (
+                <p className="text-[var(--hm-muted)]">
+                  {history.scheduled ? `每 ${history.interval_hours} 小时` : '仅手动'} · {currentMethod}
+                  {history.protocol !== 'icmp' && (history.source_port || history.target_port) &&
+                    ` · ${history.source_port ?? '—'} ↔ ${history.target_port ?? '—'}`}
+                </p>
+              )}
+              <EndpointNote node={history.source} family={family} port={history.source_port} protocol={history.protocol} />
+              <EndpointNote node={history.target} family={family} port={history.target_port} protocol={history.protocol} />
               {history.reason && <p className="text-[var(--hm-muted)]">{formatFamilyLabel(family)} · {history.reason}</p>}
               {history.warning && <p className="text-hm-warn">{history.warning}</p>}
             </div>
@@ -280,7 +295,7 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
   if (visitor) return (
     <Sheet open onClose={props.onClose} variant="full" desktop="dialog" desktopMaxWidth={!both && round ? 'max-w-2xl' : 'max-w-6xl'}
       title={<span className="flex items-center gap-2"><Route className="size-4 text-hm-accent" />{both ? '双向路由追踪' : '逐跳路由'}</span>}
-      subtitle={`${sourceName} ${both ? '↔' : '→'} ${targetName} · TCP · ${formatFamilyLabel(family)}`}
+      subtitle={`${sourceName} ${both ? '↔' : '→'} ${targetName} · ${recordedMethod} · ${formatFamilyLabel(family)}`}
       bodyClassName="space-y-3 text-xs text-[var(--hm-text)]" headerActions={<div className="flex">{detailButton}{refreshButton}</div>}>
       <div className="flex flex-wrap items-center justify-between gap-2">{picker}{directionPicker}</div>
       {content}
@@ -305,9 +320,11 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
           )}
           {(history?.can_run || busy) && (
             <GlassButton className="hm-primary ml-1 !px-2.5" material="tinted" size="sm"
-              title="立即追踪" aria-label={busy ? '采集中' : '立即追踪'}
+              title={actionTitle} aria-label={busy ? '采集中' : '立即追踪'}
               icon={<ArrowLeftRight />} iconPosition="start" disabled={busy} onClick={run}>
-              <span className="@max-[338px]/link:hidden">{busy ? '采集中' : '追踪'}</span>
+              <span className="@max-[338px]/link:hidden">
+                {busy ? '采集中' : <>{currentMethod !== 'TCP' && <span className="@max-[530px]/link:hidden">{currentMethod} </span>}追踪</>}
+              </span>
             </GlassButton>
           )}
         </div>
@@ -315,7 +332,7 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
       {content}
       {configuring && history?.can_configure && (
         <Sheet open onClose={() => setConfiguring(false)} variant="full" desktop="dialog" desktopMaxWidth="max-w-7xl"
-          title="配置双向路由" subtitle={`${sourceName} ↔ ${targetName} · TCP · ${formatFamilyLabel(family)}`}>
+          title="配置双向路由" subtitle={`${sourceName} ↔ ${targetName} · ${currentMethod} · ${formatFamilyLabel(family)}`}>
           <Suspense fallback={<p role="status" className="text-xs text-[var(--hm-muted)]">加载中…</p>}>
             <GlobalTraceSettings initialSourceId={props.sourceHostId} initialTargetId={props.targetHostId} initialFamily={family}
               onSaved={() => { setConfiguring(false); refresh(); }} />

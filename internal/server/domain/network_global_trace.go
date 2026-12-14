@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -18,11 +19,46 @@ import (
 
 // GlobalTraceUpdate 替换显式选择集，缺少字段与有意关闭、清空须严格区分。
 type GlobalTraceUpdate struct {
-	Revision            *int64                  `json:"revision"`
-	Enabled             *bool                   `json:"enabled"`
-	IntervalHours       int                     `json:"interval_hours"`
-	Links               []model.GlobalTraceLink `json:"links"`
-	PublicEgressHostIDs []string                `json:"public_egress_host_ids"` // 旧客户端省略时保留，显式 [] 才清空
+	Revision            *int64               `json:"revision"`
+	Enabled             *bool                `json:"enabled"`
+	IntervalHours       int                  `json:"interval_hours"`
+	Links               globalTraceSelection `json:"links"`
+	PublicEgressHostIDs []string             `json:"public_egress_host_ids"` // 旧客户端省略时保留，显式 [] 才清空
+}
+
+// 旧客户端只发送主键。显式传 0 也属于编辑，须与两个端口均未提交的情况区分。
+// 在请求边界保留这个区别，避免将指针或编辑状态带进链路主键、存储和历史。
+type globalTraceSelection []model.GlobalTraceLink
+
+func (links *globalTraceSelection) UnmarshalJSON(data []byte) error {
+	var input []struct {
+		model.GlobalTraceLink
+		APort *int `json:"a_port"`
+		BPort *int `json:"b_port"`
+	}
+	if err := json.Unmarshal(data, &input); err != nil {
+		return err
+	}
+	if input == nil {
+		*links = nil
+		return nil
+	}
+	out := make(globalTraceSelection, len(input))
+	for i, row := range input {
+		l := row.GlobalTraceLink
+		if row.APort != nil {
+			l.APort = *row.APort
+		}
+		if row.BPort != nil {
+			l.BPort = *row.BPort
+		}
+		if l.Protocol == "" && (row.APort != nil || row.BPort != nil) {
+			l.Protocol = "tcp"
+		}
+		out[i] = l
+	}
+	*links = out
+	return nil
 }
 
 // 出口只接受当前已认证的控制会话或同一安装实例的 IPv4 mTLS 实测。
@@ -33,16 +69,17 @@ type traceEgressObserver interface {
 }
 
 type GlobalTraceEndpoint struct {
-	Inbound         string `json:"inbound,omitempty"` // 入口和端口由与实际拨号相同的策略解析
-	Egress          string `json:"egress,omitempty"`
-	EgressSource    string `json:"egress_source,omitempty"` // control 或 probe
-	UsePublicEgress bool   `json:"use_public_egress,omitempty"`
-	EgressPort      int    `json:"egress_port,omitempty"`
-	NAT             bool   `json:"nat,omitempty"`
-	Mismatch        bool   `json:"mismatch,omitempty"`
-	Private         bool   `json:"private,omitempty"`
-	NativeIPv6      bool   `json:"native_ipv6,omitempty"`
-	Reason          string `json:"reason,omitempty"`
+	Protocols       []string `json:"protocols"`         // 该节点作为探测源的能力
+	Inbound         string   `json:"inbound,omitempty"` // 入口和端口由与实际拨号相同的策略解析
+	Egress          string   `json:"egress,omitempty"`
+	EgressSource    string   `json:"egress_source,omitempty"` // control 或 probe
+	UsePublicEgress bool     `json:"use_public_egress,omitempty"`
+	EgressPort      int      `json:"egress_port,omitempty"`
+	NAT             bool     `json:"nat,omitempty"`
+	Mismatch        bool     `json:"mismatch,omitempty"`
+	Private         bool     `json:"private,omitempty"`
+	NativeIPv6      bool     `json:"native_ipv6,omitempty"`
+	Reason          string   `json:"reason,omitempty"`
 	implicitPrivate bool
 	canProbeEgress  bool
 }
@@ -60,8 +97,10 @@ type GlobalTraceNode struct {
 
 type GlobalTraceCandidate struct {
 	model.GlobalTraceLink
-	Reason  string `json:"reason,omitempty"`
-	Warning string `json:"warning,omitempty"`
+	FromA   []string `json:"from_a"` // A → B，已结合对端入口、NAT 和地址族
+	FromB   []string `json:"from_b"`
+	Reason  string   `json:"reason,omitempty"`
+	Warning string   `json:"warning,omitempty"`
 }
 
 type GlobalTraceSettings struct {
@@ -126,7 +165,11 @@ func traceNativeIPv6(h model.Host, remote string) string {
 }
 
 func globalTraceEndpoint(h model.Host, inbound, remote string, v6 bool) GlobalTraceEndpoint {
-	ep := GlobalTraceEndpoint{Inbound: inbound}
+	family := "ipv4"
+	if v6 {
+		family = "ipv6"
+	}
+	ep := GlobalTraceEndpoint{Inbound: inbound, Protocols: nettrace.GlobalTraceProtocols(h, family)}
 	if v6 && inbound == "" {
 		inbound = traceNativeIPv6(h, remote)
 		ep.Inbound, ep.NativeIPv6 = inbound, inbound != ""
@@ -242,8 +285,8 @@ func (n GlobalTraceNode) endpoint(family string) GlobalTraceEndpoint {
 	return n.IPv4
 }
 
-func globalTraceDirectionIssue(src model.Host, dst GlobalTraceNode, family string, configured bool) string {
-	if err := nettrace.GlobalTraceCapabilityError(src, family); err != nil {
+func globalTraceDirectionIssue(src model.Host, dst GlobalTraceNode, family, method string, configured bool) string {
+	if err := nettrace.GlobalTraceCapabilityError(src, family, method); err != nil {
 		return src.Name + " · " + err.Error()
 	}
 	ep := dst.endpoint(family)
@@ -263,22 +306,47 @@ func globalTraceDirectionIssue(src model.Host, dst GlobalTraceNode, family strin
 	return ""
 }
 
-func globalTraceCandidate(l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode, origins traceOrigins) GlobalTraceCandidate {
-	c := GlobalTraceCandidate{GlobalTraceLink: l}
-	fwd := globalTraceDirectionIssue(a, nb, l.Family, origins.fromA)
-	rev := globalTraceDirectionIssue(b, na, l.Family, origins.fromB)
+func globalTraceIssues(l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode, origins traceOrigins) (fwd, rev string) {
+	return globalTraceDirectionIssue(a, nb, l.Family, l.TraceProtocol(), origins.fromA),
+		globalTraceDirectionIssue(b, na, l.Family, l.TraceProtocol(), origins.fromB)
+}
+
+func globalTraceAvailability(a, b model.Host, fwd, rev string) (reason, warning string) {
 	switch {
 	case fwd != "" && rev != "":
-		c.Reason = fwd + "。" + rev
+		return fwd + "。" + rev, ""
 	case fwd != "":
-		c.Warning = "仅 " + b.Name + " → " + a.Name + " · " + strings.TrimPrefix(fwd, b.Name+" · ")
+		return "", "仅 " + b.Name + " → " + a.Name + " · " + strings.TrimPrefix(fwd, b.Name+" · ")
 	case rev != "":
-		c.Warning = "仅 " + a.Name + " → " + b.Name + " · " + strings.TrimPrefix(rev, a.Name+" · ")
+		return "", "仅 " + a.Name + " → " + b.Name + " · " + strings.TrimPrefix(rev, a.Name+" · ")
+	}
+	return "", ""
+}
+
+// 候选按方向公开协议集。保留 TCP 的旧提示，避免旧客户端批量选择仅支持 UDP 或 ICMP 的链路。
+func globalTraceCandidate(l model.GlobalTraceLink, a, b model.Host, na, nb GlobalTraceNode, origins traceOrigins) GlobalTraceCandidate {
+	c := GlobalTraceCandidate{GlobalTraceLink: l.Key(), FromA: []string{}, FromB: []string{}}
+	for _, method := range []string{"tcp", "udp", "icmp"} {
+		l.Protocol = method
+		fwd, rev := globalTraceIssues(l, a, b, na, nb, origins)
+		if fwd == "" {
+			c.FromA = append(c.FromA, method)
+		}
+		if rev == "" {
+			c.FromB = append(c.FromB, method)
+		}
+		if method == "tcp" {
+			c.Reason, c.Warning = globalTraceAvailability(a, b, fwd, rev)
+		}
 	}
 	return c
 }
 
-// GetGlobalTraceSettings 不创建互测目标，也不触发 TCP 探测。离线节点可预配置，上线后再采集。
+func (c GlobalTraceCandidate) supports(method string) bool {
+	return slices.Contains(c.FromA, method) || slices.Contains(c.FromB, method)
+}
+
+// GetGlobalTraceSettings 不创建互测目标，也不触发探测。离线节点可预配置，上线后再采集。
 func (s *Service) GetGlobalTraceSettings(ctx context.Context, caller Caller) (GlobalTraceSettings, error) {
 	return s.PreviewGlobalTraceSettings(ctx, caller, nil)
 }
@@ -376,25 +444,38 @@ func (s *Service) UpdateGlobalTraceSettings(ctx context.Context, caller Caller, 
 	if ids == nil {
 		ids = previous.PublicEgressHostIDs
 	}
-	// 保留暂时下线或缺失目标的原有选择，允许管理员批量移除。调度和手动执行均再次验证。
-	allowed := make(map[model.GlobalTraceLink]bool, len(view.Candidates))
+	allowed := make(map[model.GlobalTraceLink]GlobalTraceCandidate, len(view.Candidates))
 	for _, c := range view.Candidates {
-		allowed[c.GlobalTraceLink] = c.Reason == ""
-	}
-	for _, l := range view.Config.Links {
-		allowed[l] = true
+		allowed[c.GlobalTraceLink] = c
 	}
 	cfg := model.GlobalTraceConfig{Revision: *req.Revision, Enabled: *req.Enabled, IntervalHours: req.IntervalHours,
 		Links: make([]model.GlobalTraceLink, 0, len(req.Links)), PublicEgressHostIDs: ids}
+	seen := make(map[model.GlobalTraceLink]model.GlobalTraceLink, len(req.Links))
 	for _, raw := range req.Links {
-		l := model.NewGlobalTraceLink(raw.A, raw.B, raw.Family)
-		if !l.Valid() || !allowed[l] {
-			return zero, fmt.Errorf("%w: 请选择两端已纳管、启用直连且具备追踪能力的链路与地址族", ErrBadRequest)
+		l := raw.Canonical()
+		if !l.Valid() || (raw.Protocol != "" && strings.TrimSpace(raw.Protocol) == "") {
+			return zero, fmt.Errorf("%w: 链路须指定两个不同节点、有效地址族、TCP/UDP/ICMP 协议及 1–65535 的端口（0 为自动）", ErrBadRequest)
 		}
+		key := l.Key()
+		prev, existed := previous.Lookup(key)
+		// 旧客户端只会提交三字段主键。含任一选项即整体替换，显式 TCP 配合两个 0 可恢复默认。
+		if existed && raw.Protocol == "" && raw.APort == 0 && raw.BPort == 0 {
+			l = prev
+		}
+		if other, duplicate := seen[key]; duplicate {
+			if other != l {
+				return zero, fmt.Errorf("%w: 同一链路的协议或端口设置冲突", ErrBadRequest)
+			}
+			continue
+		}
+		// 允许保留暂时失效的既有配置，但新增或更改设置时至少要有一个可用方向。
+		if (!existed || l != prev) && !allowed[key].supports(l.TraceProtocol()) {
+			return zero, fmt.Errorf("%w: 请确认两端已纳管并启用直连，且至少一个方向支持 %s 追踪", ErrBadRequest, strings.ToUpper(l.TraceProtocol()))
+		}
+		seen[key] = l
 		cfg.Links = append(cfg.Links, l)
 	}
 	slices.SortFunc(cfg.Links, model.CompareGlobalTraceLinks)
-	cfg.Links = slices.Compact(cfg.Links)
 	if cfg.Enabled && len(cfg.Links) == 0 {
 		return zero, fmt.Errorf("%w: 开启定时追踪前请至少选择一条链路", ErrBadRequest)
 	}
@@ -404,7 +485,9 @@ func (s *Service) UpdateGlobalTraceSettings(ctx context.Context, caller Caller, 
 		for l, job := range s.globalTraces.running {
 			egressChanged := l.Family == "ipv4" && (previous.UsesPublicEgress(l.A) != cfg.UsesPublicEgress(l.A) ||
 				previous.UsesPublicEgress(l.B) != cfg.UsesPublicEgress(l.B))
-			if (job.scheduled && !cfg.Enabled) || !cfg.Contains(l) || egressChanged {
+			before, _ := previous.Lookup(l)
+			after, selected := cfg.Lookup(l)
+			if (job.scheduled && !cfg.Enabled) || !selected || before != after || egressChanged {
 				job.cancel()
 			}
 		}

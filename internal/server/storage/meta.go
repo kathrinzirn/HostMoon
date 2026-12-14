@@ -1132,6 +1132,10 @@ func (s *MetaStore) currentHostsCacheGen() (int64, bool) {
 
 func cloneHost(h model.Host) model.Host {
 	h.Capabilities.BuildModules = slices.Clone(h.Capabilities.BuildModules)
+	// hm:if network
+	h.Capabilities.TraceV4Protocols = slices.Clone(h.Capabilities.TraceV4Protocols)
+	h.Capabilities.TraceV6Protocols = slices.Clone(h.Capabilities.TraceV6Protocols)
+	// hm:end
 	if h.Tags != nil {
 		tags := make([]string, len(h.Tags))
 		copy(tags, h.Tags)

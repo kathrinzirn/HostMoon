@@ -92,9 +92,11 @@ type AgentSession struct {
 	lastHeartbeat time.Time
 	ingest        *model.AgentIngestStats
 	// hm:if network
-	probeSchedule *model.ProbeSchedule
-	traceIPv4     traceIPv4Egress // 与 sessions 一起由 Gateway.mu 保护
-	managedEgress managedEgress   // MCP 另一族出口证明，仅由 Gateway.mu 保护
+	traceV4Protocols []string // 绑定当前已校验 Hello，避免重连时误用上一会话能力
+	traceV6Protocols []string
+	probeSchedule    *model.ProbeSchedule
+	traceIPv4        traceIPv4Egress // 与 sessions 一起由 Gateway.mu 保护
+	managedEgress    managedEgress   // MCP 另一族出口证明，仅由 Gateway.mu 保护
 	// hm:end
 	PQAuthVerified    bool
 	PQIdentityPubB64  string
@@ -1014,6 +1016,10 @@ func (g *Gateway) handleAgentStream(_ context.Context, as *AgentSession, stream 
 				unknown := len(build) == 0 && hasUnknownLegacyCapabilities(payload)
 				as.mu.Lock()
 				as.helloVersion, as.helloModules = version, build
+				// hm:if network
+				as.traceV4Protocols = slices.Clone(hello.Capabilities.TraceV4Protocols)
+				as.traceV6Protocols = slices.Clone(hello.Capabilities.TraceV6Protocols)
+				// hm:end
 				as.unknownLegacyCaps = unknown
 				as.uninstallReceipts = hello.UninstallReceipts && as.PQAuthVerified
 				as.mu.Unlock()

@@ -155,8 +155,10 @@ type HostCapabilities struct {
 	WebRTCSSH bool `json:"webrtc_ssh,omitempty"` // 支持经控制面 mTLS 信令协商后的浏览器 WebRTC DataChannel 直连终端与 SFTP
 	// hm:end
 	// hm:if network
-	TraceV4Backend string `json:"trace_v4_backend,omitempty"` // tcp_raw_icmp | tcp_recverr | icmp_match | unsupported
-	TraceV6Backend string `json:"trace_v6_backend,omitempty"` // tcp_raw_icmp | tcp_recverr | icmp_match | unsupported
+	TraceV4Backend   string   `json:"trace_v4_backend,omitempty"`   // tcp_raw_icmp | tcp_recverr | icmp_match | unsupported
+	TraceV6Backend   string   `json:"trace_v6_backend,omitempty"`   // tcp_raw_icmp | tcp_recverr | icmp_match | unsupported
+	TraceV4Protocols []string `json:"trace_v4_protocols,omitempty"` // 每族实测的 tcp / udp / icmp，旧 Agent 只依据 TCP 后端判定
+	TraceV6Protocols []string `json:"trace_v6_protocols,omitempty"`
 	// hm:end
 	AgentVersion string   `json:"agent_version"`
 	BuildModules []string `json:"build_modules,omitempty"` // Agent 二进制编入的模块，旧版本未上报时为空

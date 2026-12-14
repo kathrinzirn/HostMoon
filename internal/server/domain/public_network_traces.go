@@ -191,13 +191,18 @@ func publicGlobalTraceDirection(d model.GlobalTraceDirection) model.PublicTraceD
 		status = "unavailable"
 	}
 	out := publicTraceDirection(status, d.HopCount, d.FinalRTTMs, d.Hops)
+	// 脱敏视图只允许枚举值，不把历史自由文本或端口回传给游客。
+	switch d.Protocol {
+	case "udp", "icmp":
+		out.Protocol = d.Protocol
+	}
 	out.UsedPublicEgress = d.UsedPublicEgress
 	return out
 }
 
 func publicTraceDirection(status string, count int, finalRTT float64, hops []model.TraceHop) model.PublicTraceDirectionDTO {
 	out := model.PublicTraceDirectionDTO{
-		Status: status, HopCount: count, FinalRTTMs: finalRTT,
+		Protocol: "tcp", Status: status, HopCount: count, FinalRTTMs: finalRTT,
 		Hops: make([]model.PublicTraceHopDTO, len(hops)),
 	}
 	for i, h := range hops {
