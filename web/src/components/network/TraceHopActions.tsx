@@ -145,7 +145,7 @@ function GeoEditor({ hop, ip, onClose, onOverridesChanged }: Required<ActionsPro
               }} />
           </label>
           <label>位置说明
-            <input className="hm-input" maxLength={120} placeholder={city?.label || '留空使用默认名称'}
+            <input className="hm-input" maxLength={120} placeholder="可选"
               value={text} onChange={e => setLocation(e.target.value)} />
           </label>
         </div>

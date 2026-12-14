@@ -117,7 +117,6 @@ export type DirectSSHLaunchAction =
 export interface NativeSSHTerminalSupport {
   supported: boolean;
   platformLabel: string;
-  reason: string;
 }
 
 export interface NavigatorLike {
@@ -780,11 +779,7 @@ export function observeNativeTerminalLaunch(
   };
 }
 
-/**
- * 检测当前操作系统是否原生开箱注册了 ssh:// 终端协议。
- * macOS 桌面端系统内置 Terminal.app（及主流第三方终端）原生支持 ssh://；
- * Windows / Linux 桌面默认未统一绑定 ssh:// 到终端，iOS/iPadOS（含桌面模式伪装）/Android 无系统原生终端，均回退为复制命令。
- */
+// 仅判断平台支持。实际打开方式由 resolveDirectSSHLaunchAction 根据设置决定。
 export function detectNativeSSHTerminalSupport(navLike?: NavigatorLike): NativeSSHTerminalSupport {
   const nav = navLike ?? (typeof navigator !== 'undefined' ? (navigator as unknown as NavigatorLike) : undefined);
   const ua = typeof nav?.userAgent === 'string' ? nav.userAgent : '';
@@ -797,7 +792,6 @@ export function detectNativeSSHTerminalSupport(navLike?: NavigatorLike): NativeS
     return {
       supported: false,
       platformLabel: 'iOS / iPadOS',
-      reason: '移动系统不支持直接唤起原生终端，将自动复制命令',
     };
   }
   // iPadOS 13+ 桌面模式 Safari 会将 UA/platform 伪装为 MacIntel / Macintosh，但 maxTouchPoints > 1
@@ -805,48 +799,41 @@ export function detectNativeSSHTerminalSupport(navLike?: NavigatorLike): NativeS
     return {
       supported: false,
       platformLabel: 'iPadOS',
-      reason: '移动系统不支持直接唤起原生终端，将自动复制命令',
     };
   }
   if (/android/i.test(ua) || /android/i.test(platform)) {
     return {
       supported: false,
       platformLabel: 'Android',
-      reason: 'Android 不支持直接唤起原生终端，将自动复制命令',
     };
   }
   if (/\bCrOS\b/i.test(ua) || /chrome\s*os/i.test(platform)) {
     return {
       supported: false,
       platformLabel: 'ChromeOS',
-      reason: 'ChromeOS 默认未注册 ssh:// 终端协议，将自动复制命令',
     };
   }
   if (/win32|win64|windows/i.test(platform) || /windows/i.test(ua)) {
     return {
       supported: false,
       platformLabel: 'Windows',
-      reason: 'Windows 默认未注册 ssh:// 协议，将自动复制命令',
     };
   }
   if (/^macos$/i.test(platform.trim()) || /macintel|macppc|mac68k|darwin/i.test(platform) || /macintosh|mac os x|darwin/i.test(ua)) {
     return {
       supported: true,
       platformLabel: 'macOS',
-      reason: '支持通过系统原生 ssh:// 协议直接唤起终端',
     };
   }
   if (/linux|x11|freebsd|openbsd|netbsd|sunos/i.test(platform) || /linux|x11|freebsd|openbsd|netbsd|sunos/i.test(ua)) {
     return {
       supported: false,
       platformLabel: 'Linux',
-      reason: 'Linux 桌面默认未统一绑定 ssh:// 到终端，将自动复制命令',
     };
   }
   return {
     supported: false,
     platformLabel: '当前系统',
-    reason: '未检测到原生 ssh:// 终端支持，将自动复制命令',
   };
 }
 

@@ -392,7 +392,6 @@ export const AddHostModal: React.FC<AddHostModalProps> = ({ onClose, onCreated,
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="如 🇯🇵 JP-Tokyo-01 或 Home-Gateway"
                 className="hm-input w-full h-10 px-3 text-sm"
               />
             </div>
@@ -464,21 +463,19 @@ export const AddHostModal: React.FC<AddHostModalProps> = ({ onClose, onCreated,
             </button>
             {geoOverrideOpen && (
               <div className="px-3.5 pb-3.5 pt-2 border-t border-[var(--hm-border)] space-y-2.5">
-                <p className="text-[11px] text-[var(--hm-muted)] leading-relaxed">
-                  新部署默认关闭外部定位查询。仅当服务端通过 <code className="break-all">HOSTMOON_GEOIP_PROVIDERS</code>
-                  {' '}或启动参数启用外部 GeoIP 时，留空才会在创建或上线后使用节点公网 IP 查询机房和地图坐标。手动填写的值会保留。
-                </p>
                 <div>
                   <label className="block text-xs text-[var(--hm-muted)] mb-1">机房三字码 IATA（选填）</label>
                   <input
                     value={iata}
                     onChange={(e) => setIata(e.target.value)}
-                    placeholder="如 NRT / SJC"
                     autoCapitalize="characters"
                     autoCorrect="off"
                     className="hm-input w-full h-9 px-3 text-xs uppercase font-mono"
                   />
                 </div>
+                {!iata.trim() && (
+                  <p className="text-[11px] text-[var(--hm-muted)]">启用外部定位时，定位服务商会收到节点公网 IP。</p>
+                )}
               </div>
             )}
           </div>
@@ -517,7 +514,7 @@ export const AddHostModal: React.FC<AddHostModalProps> = ({ onClose, onCreated,
                   <input
                     value={advertiseHost}
                     onChange={(e) => setAdvertiseHost(e.target.value)}
-                    placeholder="留空则用域名/IP"
+                    placeholder="域名或 IP"
                     autoCapitalize="none"
                     autoCorrect="off"
                     className="hm-input w-full h-9 px-2.5 text-xs font-mono"
@@ -529,7 +526,7 @@ export const AddHostModal: React.FC<AddHostModalProps> = ({ onClose, onCreated,
                     inputMode="numeric"
                     value={advertisePort}
                     onChange={(e) => setAdvertisePort(e.target.value)}
-                    placeholder="同本机端口可留空"
+                    placeholder="可选"
                     className="hm-input w-full h-9 px-2.5 text-xs font-mono"
                   />
                 </div>
@@ -615,8 +612,7 @@ export const AddHostModal: React.FC<AddHostModalProps> = ({ onClose, onCreated,
                   <input
                     value={includeNICsText}
                     onChange={(e) => setIncludeNICsText(e.target.value)}
-                    placeholder="留空自动，如 eth0"
-                    title="留空自动检测主网卡，如 eth0"
+                    placeholder="自动识别"
                     autoCapitalize="none"
                     autoCorrect="off"
                     className="hm-input w-full h-10 md:h-8 px-2.5 text-xs font-mono"
@@ -692,7 +688,7 @@ export const AddHostModal: React.FC<AddHostModalProps> = ({ onClose, onCreated,
                 <input
                   value={publicAlias}
                   onChange={(e) => setPublicAlias(e.target.value)}
-                  placeholder="游客面板脱敏别名（强烈建议填写，如 JP-Tokyo-01）"
+                  placeholder="脱敏别名"
                   className="hm-input w-full h-10 px-3 text-xs"
                 />
               )}

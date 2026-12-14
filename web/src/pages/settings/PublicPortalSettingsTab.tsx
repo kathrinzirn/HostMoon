@@ -263,7 +263,7 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
       {/* 逐台主机白名单字段勾选（W-08 PATCH + 公开别名）：按断点仅挂载当前视图分支 */}
       <div className="hm-card overflow-hidden">
         <div className="p-3.5 border-b border-[var(--hm-border)] font-semibold text-sm text-[var(--hm-text)]">
-          按节点配置公开项与别名（轻量运维节点默认隐藏）
+          按节点配置公开项与别名
         </div>
 
         {isMobile ? (
@@ -280,7 +280,7 @@ export const PublicPortalSettingsTab: React.FC<PublicPortalSettingsTabProps> = (
                     <input
                       value={aliasVal}
                       onChange={(e) => setHostAliasDraft({ ...hostAliasDraft, [h.id]: e.target.value })}
-                      placeholder="游客脱敏别名（留空自动生成）"
+                      placeholder="脱敏别名"
                       className="hm-input flex-1 min-w-0 h-10 px-3 text-xs"
                     />
                     {dirtyAlias && (

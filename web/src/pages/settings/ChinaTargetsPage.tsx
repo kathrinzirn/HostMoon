@@ -408,7 +408,7 @@ export default function ChinaTargetsPage({ hosts, initialHostId, onChange, onAdd
               {help && (
                 <div className="ct-note">
                   每条线路需填写域名或对应版本的 IP，并指定 TCP
-                  端口（1–65535）。同一地址族内地址不能重复。两项都留空表示未提供，矩阵中不绘制该线路。
+                  端口（1–65535）。同一地址族内地址不能重复。
                 </div>
               )}
               <div className="ct-matrix">

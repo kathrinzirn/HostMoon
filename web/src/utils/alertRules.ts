@@ -147,7 +147,6 @@ export interface NetHealthLevelOption {
   rangeLabel: string;
   description: string;
   tone: 'amber' | 'rose';
-  recommended?: boolean;
 }
 
 export const NET_HEALTH_LEVEL_OPTIONS: readonly NetHealthLevelOption[] = [
@@ -168,7 +167,6 @@ export const NET_HEALTH_LEVEL_OPTIONS: readonly NetHealthLevelOption[] = [
     rangeLabel: '≥ 网络降级',
     description: '包含网络降级、持续丢包、严重降级与网络中断，与页面横幅对齐',
     tone: 'amber',
-    recommended: true,
   },
   {
     value: 3,
@@ -259,7 +257,7 @@ export const ALERT_KIND_LIST: AlertRuleKindMeta[] = [
     label: '网络丢包率相对上升',
     shortLabel: '丢包突增',
     group: '网络质量与路由',
-    description: '丢包率较历史基线上升达到指定百分点时告警（默认对比过去 24h）',
+    description: '丢包率较历史基线上升达到指定百分点时告警',
     defaultThreshold: 5,
     defaultForSec: 60,
     defaultCooldownSec: 300,

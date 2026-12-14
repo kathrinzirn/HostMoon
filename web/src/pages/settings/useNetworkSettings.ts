@@ -17,30 +17,22 @@ const ANOMALY_SENSITIVITY_META: Record<
   AnomalySensitivityLevel,
   {
     label: string;
-    pill: string;
-    tone: 'warn' | 'ok' | 'info';
     desc: string;
     metrics: string;
   }
 > = {
   high: {
     label: '高灵敏',
-    pill: '高灵敏 · 原严格阈值',
-    tone: 'warn',
-    desc: '沿用原有严格阈值，适合需要第一时间感知轻微波动与短暂间歇丢包的场景。',
-    metrics: '降级丢包 ≥5.5%（≥2 轮） · 延迟 ≥1.45× / +25ms · 连续 3 轮全超时判中断 · 持续确认按规则默认（2 分钟）',
+    desc: '可更快发现轻微波动和短暂丢包。',
+    metrics: '降级丢包 ≥5.5%（≥2 轮） · 延迟 ≥1.45× / +25ms · 连续 3 轮全超时判中断',
   },
   medium: {
     label: '中档',
-    pill: '中档 · 默认推荐',
-    tone: 'ok',
     desc: '在检出速度与降噪之间取得平衡，要求近 2 轮仍存在丢包，过滤短暂间歇超时与刚恢复的滑窗拖尾。',
     metrics: '降级丢包 ≥8.5%（≥3 轮，需近 2 轮仍有丢包） · 延迟 ≥1.65× / +38ms · 连续 4 轮全超时判中断 · 持续确认 ≥4 分钟',
   },
   low: {
     label: '低灵敏',
-    pill: '低灵敏 · 稳健',
-    tone: 'info',
     desc: '仅对显著且持续的延迟升高、高比例丢包或明确链路中断触发降级提示与告警。',
     metrics: '降级丢包 ≥13%（≥4 轮，需近 2 轮仍有丢包） · 延迟 ≥1.90× / +55ms · 连续 5 轮全超时判中断 · 持续确认 ≥6 分钟',
   },
@@ -68,7 +60,7 @@ export function useNetworkSettings(
   const [anomalySensitivity, setAnomalySensitivity] = useState<AnomalySensitivityLevel>('medium');
   const [anomalySensitivityBusy, setAnomalySensitivityBusy] = useState(false);
 
-  // 平台级默认观测源（空串表示自动优先 PEK 非内网观测节点）
+  // 空字符串表示自动选源。
   const [defaultSourceHostId, setDefaultSourceHostId] = useState<string>('');
   const [defaultSourceBusy, setDefaultSourceBusy] = useState(false);
 
@@ -181,7 +173,7 @@ export function useNetworkSettings(
       setChinaISPICMPUpdatedAt(res?.updated_at || '');
       const okMsg = confirmed
         ? `已开启中国四网 ICMP 探测${(res?.provisioned_icmp || 0) > 0 ? `（自动补齐 ${res.provisioned_icmp} 条目标）` : ''}，正在向全网节点下发最新配置`
-        : '已关闭中国四网 ICMP 探测，后端与全网节点仅保留 TCP 探测';
+        : '已关闭中国四网 ICMP 探测';
       setMsg(okMsg);
       notify.success('网络探测策略已更新', okMsg);
     } catch (ex: any) {
@@ -227,8 +219,8 @@ export function useNetworkSettings(
       }
       setChinaISPICMPUpdatedAt(res?.updated_at || '');
       const okMsg = confirmed
-        ? '已开启「网络异常只关注三网高级线路」，教育网、Tier-1 等线路仅保留 3D 地球物理传输动效'
-        : '已关闭「网络异常只关注三网高级线路」，将对全部线路启用突发异常检测与提示';
+        ? '已设置为仅关注三网高级线路'
+        : '已设置为关注全部线路';
       setMsg(okMsg);
       notify.success('网络异常检测范围已更新', okMsg);
     } catch (ex: any) {
@@ -272,7 +264,7 @@ export function useNetworkSettings(
       }
       setChinaISPICMPUpdatedAt(res?.updated_at || '');
       const meta = ANOMALY_SENSITIVITY_META[confirmed];
-      const okMsg = `网络降级研判灵敏度已切换为「${meta.label}」，已同步刷新网络态势、异常区段与告警评估参数`;
+      const okMsg = `网络降级研判灵敏度已切换为「${meta.label}」`;
       setMsg(okMsg);
       notify.success('研判灵敏度已更新', okMsg);
     } catch (ex: any) {
@@ -317,12 +309,9 @@ export function useNetworkSettings(
       } else {
         writePrefString(VIEW_PREF_KEYS.NETWORK_SRC_HOST_ID, '');
       }
-      const pickedHost = confirmed ? probePool.find((h) => h.id === confirmed) : null;
-      const okMsg = confirmed
-        ? `默认观测源已设为「${pickedHost?.name || confirmed}」，管理端与游客端（若位于白名单内）将同步生效`
-        : `默认观测源已恢复为「自动 · 优先 PEK」${resolved ? `（当前解析：${probePool.find((h) => h.id === resolved.id)?.name || resolved.id}）` : ''}`;
+      const okMsg = '默认观测源已更新';
       setMsg(okMsg);
-      notify.success('默认观测源已更新', okMsg);
+      notify.success(okMsg);
     } catch (ex: any) {
       setDefaultSourceHostId(prev);
       const m = ex?.message || '更新默认观测源失败';
@@ -390,7 +379,7 @@ export function useNetworkSettings(
     if (traceBusy) return;
     setConfirmSheet({
       title: '清除 NextTrace API v4 Token',
-      description: '确认清除已加密保存的 NextTrace API v4 Token？清除后将回退到默认接口模式。',
+      description: '确认清除已保存的 NextTrace API v4 Token？',
       confirmLabel: '确认清除',
       slideToConfirm: true,
       slideLabel: '滑动以清除 Token',
@@ -411,7 +400,7 @@ export function useNetworkSettings(
           setTraceCfg(saved);
           setTraceV4TokenDraft('');
           setTraceV4TestRes(null);
-          const okMsg = '已清除 NextTrace API v4 Token，当前已切换为默认模式';
+          const okMsg = '已清除 NextTrace API v4 Token';
           setMsg(okMsg);
           notify.success('Token 已清除', okMsg);
         } catch (ex: any) {

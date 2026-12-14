@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, RotateCcw } from 'lucide-react';
 import {
-  canonicalGlobalTraceLink, globalTraceDefaultPort, globalTraceOptionsChanged,
+  canonicalGlobalTraceLink, globalTraceOptionsChanged,
   globalTraceProtocolAvailable, globalTraceTargetPort, validGlobalTracePort,
   type GlobalTraceCandidate, type GlobalTraceLink, type GlobalTraceNode, type GlobalTraceProtocol,
 } from '../../utils/networkGlobalTrace';
@@ -50,7 +50,6 @@ export function GlobalTraceLinkEditor({ children, link, candidate, nodes, center
   function portInput(id: string, label: string) {
     const field = id === link.a ? 'a_port' : 'b_port';
     const port = link[field];
-    const automatic = globalTraceDefaultPort(nodes.get(id)?.[link.family]);
     const shortName = name(id).split(/\s*>+\s*/).at(-1)?.trim() || name(id);
     return (
       <label className="grid min-w-0 gap-1 text-[11px] text-[var(--hm-muted)]">
@@ -58,7 +57,7 @@ export function GlobalTraceLinkEditor({ children, link, candidate, nodes, center
         <input type="number" inputMode="numeric" min={1} max={65535} step={1}
           className="hm-input min-w-0 w-full h-8 pl-2 font-mono text-xs tabular-nums aria-invalid:border-hm-negative disabled:cursor-not-allowed disabled:opacity-50 disabled:grayscale disabled:bg-slate-400/15 disabled:text-[var(--hm-muted)]"
           aria-label={`${name(id)} ${label}`} aria-invalid={!validGlobalTracePort(port)}
-          placeholder={automatic ? `默认 ${automatic}` : '自动'} value={port || ''}
+          placeholder="自动" value={port || ''}
           disabled={readOnly || !editable || protocol === 'icmp'}
           onChange={(e) => onChange(canonicalGlobalTraceLink({ ...link, [field]: Number(e.target.value) }))} />
       </label>
@@ -101,7 +100,7 @@ export function GlobalTraceLinkEditor({ children, link, candidate, nodes, center
             {portInput(first, hasCenter ? '中心端口' : 'A 端口')}
             {portInput(second, hasCenter ? '对端端口' : 'B 端口')}
           </div>
-          {invalid ? <p className="text-[11px] text-hm-error">端口请填 1–65535 的整数，留空使用默认值。</p>
+          {invalid ? <p className="text-[11px] text-hm-error">端口须为 1–65535 的整数。</p>
             : hint && <p className="text-[11px] text-[var(--hm-muted)]">{hint}</p>}
         </div>
       )}

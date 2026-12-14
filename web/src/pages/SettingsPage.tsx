@@ -649,11 +649,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
     const mDays = Number(retMetricsDays);
     const nDays = Number(retNetworkDays);
     if (!Number.isInteger(mDays) || mDays < 1 || mDays > 3650) {
-      setErr('节点监控默认保留天数须为 1~3650 之间的整数');
+      setErr('节点监控保留天数须为 1~3650 之间的整数');
       return;
     }
     if (!Number.isInteger(nDays) || nDays < 1 || nDays > 3650) {
-      setErr('网络数据默认保留天数须为 1~3650 之间的整数');
+      setErr('网络数据保留天数须为 1~3650 之间的整数');
       return;
     }
     setRetSaving(true);
@@ -686,11 +686,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
     const mDays = mTrim === '' ? 0 : Number(mTrim);
     const nDays = nTrim === '' ? 0 : Number(nTrim);
     if (!Number.isInteger(mDays) || mDays < 0 || mDays > 3650) {
-      setErr('节点监控保留天数须为 0~3650 之间的整数（留空表示继承全局默认）');
+      setErr('节点监控保留天数须为 0~3650 之间的整数');
       return;
     }
     if (!Number.isInteger(nDays) || nDays < 0 || nDays > 3650) {
-      setErr('网络数据保留天数须为 0~3650 之间的整数（留空表示继承全局默认）');
+      setErr('网络数据保留天数须为 0~3650 之间的整数');
       return;
     }
     setHostRetBusy((prev) => ({ ...prev, [hostId]: true }));
@@ -922,7 +922,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
     if (sshSettingsSaving) return;
     const u = defaultSSHUser.trim() || 'root';
     if (!validateSSHUsername(u)) {
-      setErr('全局默认 SSH 目标账户名格式非法（仅允许小写字母、数字、下划线或短横线）');
+      setErr('SSH 登录账户仅允许小写字母、数字、下划线或短横线');
       return;
     }
     setSshSettingsSaving(true);
@@ -991,13 +991,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
         setSavedDefaultSSHUser(saved.default_ssh_user);
       }
       setSshSettingsUpdatedAt(saved?.updated_at || '');
-      const okMsg = nextNative
-        ? '已开启「在支持的系统上直接唤起系统终端」'
-        // hm:if webssh
-        : webSSHEnabled
-          ? '已关闭系统终端唤起，点击 SSH 将直接使用内置 WebSSH'
-        // hm:end
-          : '已关闭系统终端唤起，点击 SSH 将统一复制命令';
+      const okMsg = nextNative ? '已开启系统终端唤起' : '已关闭系统终端唤起';
       setMsg(okMsg);
       notify.success('终端唤起设置已更新', okMsg);
     } catch (ex: any) {
@@ -1354,12 +1348,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
       {tab === 'tokens' && (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start min-w-0">
             <div id="hm-sec-token" className="xl:col-span-7 min-w-0 max-w-full hm-card p-4 md:p-5 space-y-4 text-xs scroll-mt-[calc(var(--hm-sticky-top)+60px)]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-semibold text-sm text-[var(--hm-text)] flex items-center gap-2">
-                  <Key className="w-4 h-4 text-hm-accent" /> {tokenSection.title}
-                </h3>
-                <span className="text-[11px] text-[var(--hm-muted)]">默认只读 · 90 天过期</span>
-              </div>
+              <h3 className="font-semibold text-sm text-[var(--hm-text)] flex items-center gap-2">
+                <Key className="w-4 h-4 text-hm-accent" /> {tokenSection.title}
+              </h3>
 
               <form onSubmit={createToken} className="space-y-3.5">
                 <div>
@@ -1383,7 +1374,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
                       value={newTokScope}
                       onChange={(v) => setNewTokScope(v as any)}
                       options={[
-                        { value: 'read_only', label: '只读（推荐）', sublabel: 'read_only' },
+                        { value: 'read_only', label: '只读', sublabel: 'read_only' },
                         { value: 'ops_standard', label: '运维', sublabel: 'ops_standard' },
                         { value: 'admin_full', label: '完全管理', sublabel: 'admin_full' },
                       ]}
@@ -1399,7 +1390,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
                       max={365}
                       value={newTokDays}
                       onChange={(e) => setNewTokDays(Number(e.target.value))}
-                      placeholder="90"
                       className="hm-input w-full h-10 px-3 font-mono tabular-nums"
                     />
                   </div>
@@ -1410,11 +1400,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ fleet, onRefreshFlee
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <span className="text-[var(--hm-muted)]">
-                        限定可操作主机范围（留空 = 不限主机）
+                        可操作主机
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         <StatusPill tone="neutral" className="font-mono text-[10px]">
-                          已选 {newTokHosts.length} / {hosts.length}
+                          {newTokHosts.length ? `已选 ${newTokHosts.length} / ${hosts.length}` : '不限主机'}
                         </StatusPill>
                         <button
                           type="button"

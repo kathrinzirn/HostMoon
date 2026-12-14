@@ -545,9 +545,6 @@ export const AlertRuleDrawer: React.FC<AlertRuleDrawerProps> = ({
                         </button>
                       ))}
                     </div>
-                    <p className="mt-1.5 text-[11px] text-[var(--hm-muted)]">
-                      开启均值窗口后，须窗口内平均入站速率达标且持续满下方防抖时长（推荐 ≥300 Mbps、持续 ≥5 分钟）才会告警，有效避免日常备份或拉取镜像误报。
-                    </p>
                   </div>
                 </div>
               )}
@@ -825,7 +822,7 @@ export const AlertRuleDrawer: React.FC<AlertRuleDrawerProps> = ({
 
               {channels.length > 0 && (
                 <div>
-                  <label className="block text-[var(--hm-muted)] mb-1.5 font-medium">指定通知渠道（留空 = 全部启用渠道）</label>
+                  <label className="block text-[var(--hm-muted)] mb-1.5 font-medium">{form.channel_ids.length ? `已选 ${form.channel_ids.length} 个通知渠道` : '全部已启用的通知渠道'}</label>
                   <div className="flex flex-wrap gap-1.5">
                     {channels.map((ch) => (
                       <button

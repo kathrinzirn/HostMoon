@@ -28,8 +28,6 @@ export type AnomalySensitivityLevel = 'high' | 'medium' | 'low';
 
 export interface AnomalySensitivityMetaItem {
   label: string;
-  pill: string;
-  tone: 'warn' | 'ok' | 'info';
   desc: string;
   metrics: string;
 }
@@ -194,17 +192,11 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
       <div className="space-y-4 text-xs">
         <GlobalTraceSettings initialSourceId={selectedHost?.id || autoHost?.id} />
 
-        {/* 平台默认观测源（管理端与游客端全球网络共享；留空时默认自动优先 PEK） */}
         <div className="hm-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <Compass className="w-4 h-4 text-hm-accent shrink-0" />
-              <h3 className="font-semibold text-sm tracking-tight text-[var(--hm-text)]">默认观测源</h3>
-              {defaultSourceBusy && <StatusPill tone="neutral">保存中…</StatusPill>}
-            </div>
-            <p className="text-[11.5px] text-[var(--hm-muted)] leading-relaxed">
-              自动优先北京（PEK），游客仅限公开节点。
-            </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Compass className="w-4 h-4 text-hm-accent shrink-0" />
+            <h3 className="font-semibold text-sm tracking-tight text-[var(--hm-text)]">默认观测源</h3>
+            {defaultSourceBusy && <StatusPill tone="neutral">保存中…</StatusPill>}
           </div>
           <div
             className={`shrink-0 self-start lg:self-center w-full lg:w-[300px] transition-opacity ${
@@ -221,10 +213,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
               onChange={(v) => void updateDefaultSourceHostId(v)}
               aria-label="选择默认观测源"
               options={[
-                {
-                  value: '',
-                  label: autoHost ? `自动 · ${autoHost.name}` : '自动',
-                },
+                { value: '', label: '自动' },
                 ...probeHosts.map((h) => ({
                   value: h.id,
                   label: `${h.iata ? `[${String(h.iata).toUpperCase()}] ` : ''}${h.name}${h.region === 'HOME' ? ' · 内网' : ''}`,
@@ -234,15 +223,12 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
           </div>
         </div>
 
-        {/* 网络降级研判灵敏度（3 档可调：高灵敏 / 中档[默认] / 低灵敏） */}
         <div className="hm-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <SlidersHorizontal className="w-4 h-4 text-hm-accent shrink-0" />
               <h3 className="font-semibold text-sm text-[var(--hm-text)]">网络降级研判灵敏度</h3>
-              <StatusPill tone={sensitivityInfo.tone} className="!text-[10.5px]">
-                {anomalySensitivityBusy ? '同步中…' : sensitivityInfo.pill}
-              </StatusPill>
+              {anomalySensitivityBusy && <StatusPill tone="neutral">同步中…</StatusPill>}
             </div>
             <details className="text-[11px] text-[var(--hm-muted)] leading-relaxed">
               <summary className="cursor-pointer w-fit">查看阈值</summary>
@@ -264,7 +250,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
               onChange={(v) => void updateAnomalySensitivity(v as AnomalySensitivityLevel)}
               options={[
                 { value: 'low', label: '低灵敏' },
-                { value: 'medium', label: '中档（默认）' },
+                { value: 'medium', label: '中档' },
                 { value: 'high', label: '高灵敏' },
               ]}
             />
@@ -283,12 +269,9 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
             <Activity className="w-4 h-4 text-hm-accent shrink-0" />
             <h3 className="font-semibold text-sm text-[var(--hm-text)]">中国四网 ICMP 探测</h3>
             <StatusPill tone={chinaISPICMPEnabled ? 'ok' : 'neutral'} className="!text-[10.5px]">
-              {chinaISPICMPEnabled ? '已开启 · TCP + ICMP' : '已关闭 · 仅 TCP（默认）'}
+              {chinaISPICMPEnabled ? '已开启 · TCP + ICMP' : '已关闭 · 仅 TCP'}
             </StatusPill>
           </div>
-          <p className="text-[11.5px] text-[var(--hm-muted)] leading-relaxed">
-            默认仅探测 TCP。开启后，支持 ICMP 的四网节点会同时探测 ICMP。此开关不影响全球互测和自定义目标。
-          </p>
           {showUpdatedAt && (
             <div className="text-[10.5px] text-[var(--hm-muted)] font-mono opacity-80">
               上次更新：{fmtTime(chinaISPICMPUpdatedAt)}
@@ -327,7 +310,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
             <ShieldCheck className="w-4 h-4 text-hm-accent shrink-0" />
             <h3 className="font-semibold text-sm text-[var(--hm-text)]">网络异常只关注三网高级线路</h3>
             <StatusPill tone={anomalyPremiumOnly ? 'ok' : 'neutral'} className="!text-[10.5px]">
-              {anomalyPremiumOnly ? '已开启 · 仅三网高级线路（默认）' : '已关闭 · 全部线路'}
+              {anomalyPremiumOnly ? '已开启 · 仅三网高级线路' : '已关闭 · 全部线路'}
             </StatusPill>
           </div>
           <p className="text-[11.5px] text-[var(--hm-muted)] leading-relaxed">
@@ -406,7 +389,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
                   options={[
                     { value: '6', label: '每 6 小时一次' },
                     { value: '12', label: '每 12 小时一次' },
-                    { value: '24', label: '每天采集一次（默认）' },
+                    { value: '24', label: '每天采集一次' },
                     { value: '72', label: '每 3 天一次' },
                     { value: '168', label: '每周一次' },
                     { value: 'custom_hours', label: '自定义小时间隔' },
@@ -463,7 +446,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
               </div>
 
               <div>
-                <label className="block text-[var(--hm-muted)] mb-1">每跳发包数 (1~4，默认 3)</label>
+                <label className="block text-[var(--hm-muted)] mb-1">每跳发包数 (1~4)</label>
                 <input
                   type="number"
                   min={1}
@@ -497,7 +480,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
                 <StatusPill tone={traceCfg.api_v4_token_configured ? 'ok' : 'neutral'}>
                   {traceCfg.api_v4_token_configured
                     ? `已启用 API v4 (${traceCfg.api_v4_token_hint || '已加密保存'})`
-                    : '未配置（使用默认接口）'}
+                    : '未配置'}
                 </StatusPill>
               </div>
               <a
@@ -527,7 +510,7 @@ export const NettraceSettingsTab: React.FC<NettraceSettingsTabProps> = ({
                   onChange={(e) => setTraceV4TokenDraft(e.target.value)}
                   placeholder={
                     traceCfg.api_v4_token_configured
-                      ? `已加密保存（${traceCfg.api_v4_token_hint || '已配置'}），留空保持不变，输入新值将覆盖`
+                      ? '输入新 Token 可替换'
                       : '粘贴在 api.nxtrace.org/v4/api-tokens 生成的 Token'
                   }
                   className="hm-input w-full h-10 pl-3 pr-9 font-mono"

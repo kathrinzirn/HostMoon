@@ -9,12 +9,12 @@ export const retentionFields: {
 }[] = [
   {
     key: 'metrics', label: '节点监控', short: '监控', presets: [90, 180, 365],
-    detail: '5s 高频留存 14 天，1m/1h 聚合留存至配置天数（默认 180 天）',
+    detail: '1 分钟和 1 小时聚合数据',
   },
   // hm:if network
   {
     key: 'network', label: '网络探测', short: '网络', presets: [180, 365, 730],
-    detail: '原始高频留存 14 天，5m/1h 聚合及直方图留存至配置天数（默认 365 天）',
+    detail: '5 分钟和 1 小时聚合数据、直方图',
   },
   // hm:end
 ];
@@ -35,5 +35,5 @@ export function resetRetention(saved: RetentionDraft): RetentionDraft {
 
 export function describeRetention(metrics: number, network: number) {
   const days = { metrics, network };
-  return retentionFields.map(({ key, label }) => `${label} ${days[key] ? days[key] + ' 天' : '默认'}`).join('，');
+  return retentionFields.map(({ key, label }) => `${label} ${days[key] ? days[key] + ' 天' : '跟随全局'}`).join('，');
 }

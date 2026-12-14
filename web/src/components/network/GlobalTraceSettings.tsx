@@ -66,7 +66,7 @@ function EndpointInfo({ endpoint, useEgress, addressOnly }: {
         <span className={`min-w-0 ${useEgress ? 'text-hm-accent' : 'text-hm-warn'}`}
           title={endpoint.egress ? `出口来源 · ${observation}` : '采集时获取公网出口'}>
           {useEgress ? '公网出口' : '出口'} <span className="font-mono break-all">{endpoint.egress || '待采集'}</span>
-          {useEgress && !addressOnly && endpoint.egress_port ? ` · 默认端口 ${endpoint.egress_port}` : ''}
+          {useEgress && !addressOnly && endpoint.egress_port ? ` · 出口端口 ${endpoint.egress_port}` : ''}
         </span>
       )}
       {endpoint.mismatch && !useEgress && <span className="text-hm-warn">出入口不同</span>}
@@ -454,7 +454,7 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
         </>
       )}
       {needsSelection && <p role="alert" className="text-hm-warn">定时采集至少需要一条链路。</p>}
-      {invalidPort && <p role="alert" className="text-hm-error">{nodeName(invalidPort.a)} ↔ {nodeName(invalidPort.b)} 的端口应为 1–65535 的整数或留空。</p>}
+      {invalidPort && <p role="alert" className="text-hm-error">{nodeName(invalidPort.a)} ↔ {nodeName(invalidPort.b)} 的端口须为 1–65535 的整数。</p>}
       {invalidNewSelection && <p role="alert" className="text-hm-warn">请检查已改链路的协议和出口设置，或移除不可用链路。</p>}
       {result?.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-hm-error">
@@ -474,7 +474,7 @@ export function GlobalTraceSettings({ initialSourceId, initialTargetId, initialF
             </h4>
             <details className="text-[11px] leading-relaxed text-[var(--hm-muted)] open:basis-full">
               <summary className="cursor-pointer w-fit">配置说明</summary>
-              <p className="mt-1">点线添加或移除，点节点切换中心。按可测方向计数，跳数、发包数和留存时间沿用四网设置。</p>
+              <p className="mt-1">点击连线添加或移除链路，点击节点切换中心。任务按可测方向计数。</p>
               <p>公网出口仅用于 IPv4 回程，不改入站映射。出口响应不能证明内网主机可达。</p>
               {config.updated_at && !config.updated_at.startsWith('0001-') && <p>上次保存 {fmtTime(config.updated_at)}</p>}
             </details>

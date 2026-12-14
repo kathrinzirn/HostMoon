@@ -383,7 +383,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
       const payload = { name: chForm.name.trim(), kind: chForm.kind, enabled: chForm.enabled, config: cfg };
       if (isEdit) {
         await apiFetch(`/api/v1/alerts/channels/${chForm.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-        const text = `通知渠道「${payload.name}」已更新（留空密钥已自动保留原值）`;
+        const text = `通知渠道「${payload.name}」已更新`;
         setMsg(text);
         notify.success('渠道已更新', text);
       } else {
@@ -1094,7 +1094,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               <>
                 <div>
                   <label htmlFor="hm-ch-bot-token" className="block text-[var(--hm-muted)] mb-1">
-                    Telegram Bot Token {chForm.id ? '（留空保持原密钥不变）' : '*'}
+                    Telegram Bot Token {!chForm.id && '*'}
                   </label>
                   <input
                     id="hm-ch-bot-token"
@@ -1102,7 +1102,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                     required={!chForm.id}
                     value={chForm.bot_token}
                     onChange={(e) => setChForm({ ...chForm, bot_token: e.target.value })}
-                    placeholder={chForm.id ? '留空保持原密钥不变' : '123456:ABC-DEF...'}
+                    placeholder={chForm.id ? '输入新 Token 可替换' : '123456:ABC-DEF...'}
                     className="hm-input w-full h-10 px-3 font-mono text-xs"
                   />
                 </div>
@@ -1143,7 +1143,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               <>
                 <div>
                   <label htmlFor="hm-ch-webhook-url" className="block text-[var(--hm-muted)] mb-1">
-                    Webhook 目标 URL {chForm.id ? '（留空保持原地址不变）' : '*'}
+                    Webhook 目标 URL {!chForm.id && '*'}
                   </label>
                   <input
                     id="hm-ch-webhook-url"
@@ -1151,20 +1151,20 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                     required={!chForm.id}
                     value={chForm.webhook_url}
                     onChange={(e) => setChForm({ ...chForm, webhook_url: e.target.value })}
-                    placeholder="https://alerts.example.com/hostmoon/hook"
+                    placeholder={chForm.id ? '输入新地址可替换' : 'https://alerts.example.com/hostmoon/hook'}
                     className="hm-input w-full h-10 px-3 font-mono text-xs"
                   />
                 </div>
                 <div>
                   <label htmlFor="hm-ch-hmac-secret" className="block text-[var(--hm-muted)] mb-1">
-                    HMAC-SHA256 签名密钥{chForm.id ? '（留空保持原密钥不变）' : '（可选）'}
+                    HMAC-SHA256 签名密钥{!chForm.id && '（可选）'}
                   </label>
                   <input
                     id="hm-ch-hmac-secret"
                     type="password"
                     value={chForm.hmac_secret}
                     onChange={(e) => setChForm({ ...chForm, hmac_secret: e.target.value })}
-                    placeholder={chForm.id ? '留空保持原密钥不变' : '用于校验请求签名（可选）'}
+                    placeholder={chForm.id ? '更换地址时请重新填写签名密钥' : '用于校验请求签名'}
                     className="hm-input w-full h-10 px-3 font-mono text-xs"
                   />
                 </div>

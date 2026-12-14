@@ -786,7 +786,7 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
     const mDays = mRaw.trim() === '' ? 0 : Number(mRaw.trim());
     const nDays = nRaw.trim() === '' ? 0 : Number(nRaw.trim());
     if (!Number.isInteger(mDays) || mDays < 0 || mDays > 3650 || !Number.isInteger(nDays) || nDays < 0 || nDays > 3650) {
-      setErrMsg('保留天数须为 1~3650 之间的整数（留空表示继承全局默认）');
+      setErrMsg('保留天数须为 1~3650 之间的整数');
       return;
     }
     setHostRetSaving(true);
@@ -1642,7 +1642,7 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
               <input
                 value={execRunAs}
                 onChange={(e) => setExecRunAs(e.target.value)}
-                placeholder="默认 root"
+                placeholder="Agent 账户"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
@@ -1940,8 +1940,8 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
             <div className="hm-card-subtle p-3.5 space-y-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-semibold text-[var(--hm-text)]">本节点数据保留周期（留空继承全局默认）</span>
-                  <div className="text-xs text-[var(--hm-muted)] mt-0.5">高频原始明细最多留存 14 天，长期聚合趋势按配置天数保留。</div>
+                  <span className="font-semibold text-[var(--hm-text)]">本节点数据保留周期</span>
+                  <div className="text-xs text-[var(--hm-muted)] mt-0.5">原始明细最多保留 14 天。</div>
                 </div>
                 {hostRetInfo && retentionFields.some(({ key }) => retentionDraft(hostRetInfo)[key]) ? (
                   <button
@@ -1950,30 +1950,27 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
                     onClick={() => saveHostRetentionPolicy(resetRetention(retentionDraft(hostRetInfo)))}
                     className="hm-pill-btn h-7 px-2.5 text-xs"
                   >
-                    恢复继承全局默认
+                    恢复全局策略
                   </button>
                 ) : null}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {retentionFields.map(({ key, label }) => {
-                  const days = key === 'metrics' ? hostRetInfo?.default_metrics_keep_days || 180 : hostRetInfo?.default_network_keep_days || 365;
-                  return (
-                    <label key={key}>
-                      <span className="block text-xs text-[var(--hm-muted)] mb-1">{label}保留（默认 {days} 天）</span>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          id={`hm-host-${key}-keep`}
-                          type="number" inputMode="numeric" min={1} max={3650}
-                          value={hostRetention[key]}
-                          placeholder={`默认 (${days})`}
-                          onChange={e => setHostRetention({ ...hostRetention, [key]: e.target.value })}
-                          className="hm-input min-w-0 w-full h-9 px-2.5 font-mono text-xs"
-                        />
-                        <span className="text-[var(--hm-muted)] shrink-0">天</span>
-                      </div>
-                    </label>
-                  );
-                })}
+                {retentionFields.map(({ key, label }) => (
+                  <label key={key}>
+                    <span className="block text-xs text-[var(--hm-muted)] mb-1">{label}保留</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id={`hm-host-${key}-keep`}
+                        type="number" inputMode="numeric" min={1} max={3650}
+                        value={hostRetention[key]}
+                        placeholder="跟随全局"
+                        onChange={e => setHostRetention({ ...hostRetention, [key]: e.target.value })}
+                        className="hm-input min-w-0 w-full h-9 px-2.5 font-mono text-xs"
+                      />
+                      <span className="text-[var(--hm-muted)] shrink-0">天</span>
+                    </div>
+                  </label>
+                ))}
               </div>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
                 <GlassButton
@@ -2208,7 +2205,7 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
               </div>
               <div>
                 <label htmlFor="hm-host-public-alias" className="block text-[var(--hm-muted)] mb-1">游客脱敏别名</label>
-                <input id="hm-host-public-alias" value={editForm.public.public_alias} onChange={(e) => setEditForm({ ...editForm, public: { ...editForm.public, public_alias: e.target.value } })} placeholder="留空则按脱敏规则显示" className="hm-input w-full h-10 px-3 text-xs" />
+                <input id="hm-host-public-alias" value={editForm.public.public_alias} onChange={(e) => setEditForm({ ...editForm, public: { ...editForm.public, public_alias: e.target.value } })} placeholder="脱敏别名" className="hm-input w-full h-10 px-3 text-xs" />
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="hm-host-notes" className="block text-[var(--hm-muted)] mb-1">备注</label>
@@ -2278,7 +2275,7 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
                   disabled={nicLoading || !detail.online || !h.modules?.ops}
                   iconPosition="start"
                   icon={<RefreshCw className={nicLoading ? 'animate-spin' : undefined} />}
-                  title="在线探测本机全部网卡并识别默认主网卡"
+                  title="探测全部网卡并识别主网卡"
                 >
                   {nicLoading ? '探测中...' : '探测本机网卡'}
                 </GlassButton>
@@ -2357,7 +2354,7 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
               <div className="pt-2.5 border-t border-[var(--hm-border)] space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs [overflow-wrap:anywhere]">
                   <span className="text-[var(--hm-muted)]">
-                    计费网卡（默认自动识别，可指定接口）
+                    计费网卡
                   </span>
                   <span className="font-mono text-hm-accent">
                     {(editForm.billing.include_nics || []).length === 0
@@ -2374,7 +2371,7 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
                       (editForm.billing.include_nics || []).length === 0 ? 'hm-pill-btn-active' : ''
                     }`}
                   >
-                    自动识别（默认）
+                    自动识别
                   </button>
                   {Array.from(
                     new Set([
@@ -2523,11 +2520,11 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
                   </div>
                   <div>
                     <label htmlFor="hm-host-mapped-address" className="block text-xs text-[var(--hm-muted)] mb-1">映射地址</label>
-                    <input id="hm-host-mapped-address" value={editForm.inbound.advertise_host} onChange={(e) => setEditForm({ ...editForm, inbound: { ...editForm.inbound, advertise_host: e.target.value } })} placeholder="留空用节点域名" autoCapitalize="none" autoCorrect="off" className="hm-input min-w-0 w-full h-9 px-2.5 font-mono text-xs" />
+                    <input id="hm-host-mapped-address" value={editForm.inbound.advertise_host} onChange={(e) => setEditForm({ ...editForm, inbound: { ...editForm.inbound, advertise_host: e.target.value } })} placeholder="域名或 IP" autoCapitalize="none" autoCorrect="off" className="hm-input min-w-0 w-full h-9 px-2.5 font-mono text-xs" />
                   </div>
                   <div>
                     <label htmlFor="hm-host-mapped-port" className="block text-xs text-[var(--hm-muted)] mb-1">外网映射端口</label>
-                    <input id="hm-host-mapped-port" type="number" inputMode="numeric" value={editForm.inbound.advertise_port} onChange={(e) => setEditForm({ ...editForm, inbound: { ...editForm.inbound, advertise_port: e.target.value } })} placeholder="0=同本机" className="hm-input min-w-0 w-full h-9 px-2.5 font-mono text-xs" />
+                    <input id="hm-host-mapped-port" type="number" inputMode="numeric" value={editForm.inbound.advertise_port} onChange={(e) => setEditForm({ ...editForm, inbound: { ...editForm.inbound, advertise_port: e.target.value } })} placeholder="可选" className="hm-input min-w-0 w-full h-9 px-2.5 font-mono text-xs" />
                   </div>
                   <div className="col-span-full flex items-center justify-between gap-2 text-[var(--hm-text)] min-h-[34px] pt-1">
                     <span
@@ -2615,7 +2612,7 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
                     {!sshDisabled && editForm.inbound.ssh_enabled && showSSHAdvanced && (
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 pl-0 sm:pl-3">
                         <div>
-                          <label htmlFor="hm-host-ssh-port" className="block text-xs text-[var(--hm-muted)] mb-1">独立 SSH 端口（0 复用入站）</label>
+                          <label htmlFor="hm-host-ssh-port" className="block text-xs text-[var(--hm-muted)] mb-1">独立 SSH 端口</label>
                           <input id="hm-host-ssh-port"
                             type="number"
                             inputMode="numeric"
@@ -2628,12 +2625,11 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
                                 inbound: { ...editForm.inbound, ssh_listen_port: e.target.value },
                               })
                             }
-                            placeholder="0=复用入站端口"
                             className="hm-input min-w-0 w-full h-9 px-2.5 font-mono text-xs"
                           />
                         </div>
                         <div>
-                          <label htmlFor="hm-host-ssh-user" className="block text-xs text-[var(--hm-muted)] mb-1">登录账户（留空用全局默认）</label>
+                          <label htmlFor="hm-host-ssh-user" className="block text-xs text-[var(--hm-muted)] mb-1">登录账户</label>
                           <input id="hm-host-ssh-user"
                             value={editForm.inbound.ssh_allowed_users_text}
                             onChange={(e) =>
@@ -2642,7 +2638,7 @@ export const HostDetailPage: React.FC<HostDetailPageProps> = ({
                                 inbound: { ...editForm.inbound, ssh_allowed_users_text: e.target.value },
                               })
                             }
-                            placeholder="默认 root，多个逗号分隔"
+                            placeholder="多个账户用逗号分隔"
                             autoCapitalize="none"
                             autoCorrect="off"
                             className="hm-input min-w-0 w-full h-9 px-2.5 font-mono text-xs"

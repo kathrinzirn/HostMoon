@@ -483,7 +483,7 @@ export const RelaySettingsView: React.FC<RelaySettingsViewProps> = ({
 
         {rules.length === 0 ? (
           <div className="p-8 text-center text-xs text-[var(--hm-muted)]">
-            当前所有路径均为默认直连，点击上方地图中的任意连线即可设置中继节点
+            点击地图连线设置中继节点
           </div>
         ) : (
           <>
@@ -934,12 +934,7 @@ export const RelaySettingsView: React.FC<RelaySettingsViewProps> = ({
                 {/* 分段链路协议策略 */}
                 {pickedRelayId && (
                   <div className="hm-card-subtle p-3.5 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-[var(--hm-text)]">两段传输链路协议</span>
-                      <span className="text-[11px] text-[var(--hm-muted)]">
-                        Auto 按网络质量自动优选 IPv4/IPv6
-                      </span>
-                    </div>
+                    <div className="font-medium text-[var(--hm-text)]">两段传输链路协议</div>
 
                     <div className="space-y-2">
                       {(() => {
@@ -1161,7 +1156,7 @@ export const RelaySettingsView: React.FC<RelaySettingsViewProps> = ({
         title="取消中继并恢复直连？"
         description={
           pendingDelete
-            ? `移除全局中继规则「${pendingDelete.label}」后，此路径上的传输将立即恢复默认直连。`
+            ? `移除全局中继规则「${pendingDelete.label}」后，此路径上的传输将立即恢复直连。`
             : undefined
         }
         confirmLabel="恢复直连"

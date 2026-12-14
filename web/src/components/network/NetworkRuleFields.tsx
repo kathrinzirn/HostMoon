@@ -2,7 +2,6 @@ import { Globe2, Route, Sparkles } from 'lucide-react';
 import { SelectDropdown } from '../SelectDropdown';
 import { chinaCities, chinaCity } from '../../utils/chinaCities';
 import { SegmentedControl } from '../SegmentedControl';
-import { StatusPill } from '../ui/GlassSurface';
 import { useIsMobile } from '../../hooks/useMediaQuery';
 import {
   ALERT_KIND_MAP,
@@ -21,13 +20,11 @@ const ROUTE_AGG_CARDS: Array<{
   value: AlertRuleFormState['route_aggregate_mode'];
   title: string;
   desc: string;
-  badge?: string;
 }> = [
   {
     value: 'host_isp_all',
     title: '同机同运营商全部城市',
     desc: '同一节点到该运营商的全部已配置城市都变动时合并通知',
-    badge: '推荐',
   },
   {
     value: 'host_isp_min',
@@ -116,11 +113,6 @@ export function NetworkConditions({ form, update, chipClass, clearPreview }: Com
                   >
                     <span className={`size-1.5 rounded-full shrink-0 ${dotCol} ${active ? 'opacity-100' : 'opacity-65'}`} />
                     <span>{opt.label}</span>
-                    {opt.recommended && (
-                      <span className="text-[9.5px] leading-none px-1.5 py-[2px] rounded-full border border-current/25 opacity-80">
-                        推荐
-                      </span>
-                    )}
                   </button>
                 );
               })}
@@ -367,11 +359,6 @@ export function NetworkConditions({ form, update, chipClass, clearPreview }: Com
                     <span className={`font-semibold text-xs ${active ? 'text-hm-accent' : 'text-[var(--hm-text)]'}`}>
                       {card.title}
                     </span>
-                    {card.badge && (
-                      <StatusPill tone="info" className="text-[10px] py-0 px-1.5">
-                        {card.badge}
-                      </StatusPill>
-                    )}
                   </div>
                   <p className="text-[11px] text-[var(--hm-muted)] leading-relaxed">{card.desc}</p>
                 </button>
@@ -475,7 +462,7 @@ export function NetworkScope({ form, chipClass, toggleArr }: CommonProps & {
     <div className="pt-3 border-t border-[var(--hm-border)] space-y-3">
       <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--hm-muted)]">
         <Globe2 className="w-3.5 h-3.5 text-hm-accent" />
-        网络链路维度筛选（每项留空表示不限）
+        网络链路筛选
       </div>
 
       {!meta.isRoute && (

@@ -4070,7 +4070,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
       ? '暂停自动预览与自转'
       : '暂停地球自转'
     : resumeTitle;
-  const resetViewTitle = cameraLock ? requestedLock?.destination ? '复位至观测路径' : '复位至当前观测源视角' : '复位至默认 3D 地球视角';
+  const resetViewTitle = cameraLock ? requestedLock?.destination ? '复位至观测路径' : '复位至当前观测源视角' : '复位地球视角';
 
   return (
     <div

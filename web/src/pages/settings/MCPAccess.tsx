@@ -5,7 +5,7 @@ import { Switch } from '../../components/ui/GlassControls';
 import { StatusPill } from '../../components/ui/GlassSurface';
 
 const allowlistModes = [
-  { value: 'independent', label: '单独设置', description: '只使用 MCP 白名单。留空时仍受下方开关限制。' },
+  { value: 'independent', label: '单独设置', description: '只使用 MCP 白名单。' },
   { value: 'admin', label: '共用管理端', description: '使用管理端白名单，名单更新后 MCP 同步生效。' },
   { value: 'combined', label: '合并两份名单', description: 'MCP 接受任一名单中的地址。管理端权限不变。' },
 ] as const;

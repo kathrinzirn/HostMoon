@@ -1429,10 +1429,10 @@ func (s *Service) UpdateHostStorageRetention(caller Caller, hostID string, pol m
 		return model.StorageRetentionConfig{}, err
 	}
 	if pol.MetricsKeepDays < 0 || pol.MetricsKeepDays > model.MaxRetentionKeepDays {
-		return model.StorageRetentionConfig{}, fmt.Errorf("节点监控保留天数须在 0~%d 天之间（0 表示继承默认）", model.MaxRetentionKeepDays)
+		return model.StorageRetentionConfig{}, fmt.Errorf("节点监控保留天数须在 0~%d 天之间", model.MaxRetentionKeepDays)
 	}
 	if pol.NetworkKeepDays < 0 || pol.NetworkKeepDays > model.MaxRetentionKeepDays {
-		return model.StorageRetentionConfig{}, fmt.Errorf("网络数据保留天数须在 0~%d 天之间（0 表示继承默认）", model.MaxRetentionKeepDays)
+		return model.StorageRetentionConfig{}, fmt.Errorf("网络数据保留天数须在 0~%d 天之间", model.MaxRetentionKeepDays)
 	}
 	s.retentionMu.Lock()
 	defer s.retentionMu.Unlock()

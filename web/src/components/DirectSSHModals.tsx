@@ -287,7 +287,7 @@ export const DirectSSHBatchEnableModal: React.FC<BatchEnableModalProps> = ({
     if (busy || selectedIds.length === 0) return;
     const port = Number(defaultPort) || 18445;
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      setErr('默认入站端口必须为 1~65535 之间的整数');
+      setErr('入站端口必须为 1~65535 之间的整数');
       return;
     }
     setBusy(true);
@@ -481,7 +481,7 @@ export const DirectSSHBatchEnableModal: React.FC<BatchEnableModalProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                <span className="text-[var(--hm-muted)]">默认端口</span>
+                <span className="text-[var(--hm-muted)]">入站端口</span>
                 <input
                   type="number"
                   inputMode="numeric"

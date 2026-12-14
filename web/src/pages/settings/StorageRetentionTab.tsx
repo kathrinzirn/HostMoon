@@ -69,10 +69,6 @@ export const StorageRetentionTab: React.FC<StorageRetentionTabProps> = ({
   purgeHostMetrics,
 }) => {
   const hostItems: any[] = storageUsage?.hosts || [];
-  const defaults = {
-    metrics: storageUsage?.retention?.default_metrics_keep_days || 180,
-    network: storageUsage?.retention?.default_network_keep_days || 365,
-  };
   const globalDays = { metrics: retMetricsDays, network: retNetworkDays };
   const updateDays = { metrics: setRetMetricsDays, network: setRetNetworkDays };
 
@@ -92,7 +88,7 @@ export const StorageRetentionTab: React.FC<StorageRetentionTabProps> = ({
         aria-label={`${label}保留天数`}
         disabled={busy}
         value={draft[key]}
-        placeholder={`默认 ${defaults[key]}天`}
+        placeholder="跟随全局"
         onChange={e => {
           const value = e.target.value;
           setHostRetDraft(prev => ({
@@ -163,11 +159,9 @@ export const StorageRetentionTab: React.FC<StorageRetentionTabProps> = ({
       {/* 全局默认数据保留策略 */}
       <form onSubmit={saveGlobalRetention} className="hm-card p-4 space-y-3">
         <div className="flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-3">
-          <div className="flex-1 min-w-0">
-            <div className="text-sm font-semibold text-[var(--hm-text)]">全局默认数据保留周期</div>
-            <div className="text-[11px] text-[var(--hm-muted)] mt-0.5 leading-relaxed">
-              高频原始明细自动留存 14 天，超期后保留聚合趋势。后台每 6 小时自动清理超期分片。
-            </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-[var(--hm-text)]">全局数据保留周期</div>
+            <div className="text-[11px] text-[var(--hm-muted)] mt-0.5">原始明细最多保留 14 天。</div>
           </div>
           <GlassButton
             type="submit"
@@ -265,7 +259,7 @@ export const StorageRetentionTab: React.FC<StorageRetentionTabProps> = ({
                         onClick={reset}
                         className="hm-pill-btn flex-1 min-h-10 px-3.5 py-2 justify-center text-xs"
                       >
-                        恢复继承全局默认
+                        恢复全局策略
                       </button>
                     )}
                   </div>
@@ -347,7 +341,7 @@ export const StorageRetentionTab: React.FC<StorageRetentionTabProps> = ({
                             disabled={busy}
                             onClick={reset}
                             className="hm-pill-btn h-7 !px-2.5 text-[10.5px] whitespace-nowrap"
-                            title="清除该节点自定义设置，恢复继承全局默认"
+                            title="清除节点自定义设置，恢复全局策略"
                           >
                             重置
                           </button>

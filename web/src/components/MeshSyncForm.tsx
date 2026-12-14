@@ -45,7 +45,9 @@ export function MeshSyncForm({hosts, onChanged}: {hosts: Host[]; onChanged: () =
         </div>
         {links.map((p,i)=><div key={p.a+p.b}>{names.get(p.a)} ↔ {names.get(p.b)} <button type="button" onClick={()=>setLinks(links.filter((_,j)=>j!==i))}>移除</button></div>)}
       </div>}
-      <label>每源直连目标预算（0 为不限） <input className="hm-input w-24" required type="number" min="0" step="1" value={budget} onChange={e=>setBudget(e.target.value)}/></label>
+      <label>每源直连目标上限 <input className="hm-input w-24" required type="number" min="0" step="1" value={budget} onChange={e=>setBudget(e.target.value)}/>
+        {budget && Number(budget) === 0 && <span className="ml-2 text-xs text-[var(--hm-muted)]">不限</span>}
+      </label>
       <label><input type="checkbox" checked={tcp} onChange={e=>setTCP(e.target.checked)}/> 同时生成 TCP 探测</label>
       <label><input type="checkbox" checked={reconcile} onChange={e=>setReconcile(e.target.checked)}/> 移除范围外或超预算的自动互测目标</label>
       <div><GlassButton type="submit" size="sm" disabled={busy||(strategy==='selected'&&links.length===0)}>{busy?'同步中…':'应用互测策略'}</GlassButton></div>

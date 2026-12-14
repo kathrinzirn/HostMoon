@@ -1058,7 +1058,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             className="hm-pill-btn text-xs px-4 py-1.5 mobile:w-full mobile:min-h-[42px]"
           >
             <Terminal className="w-3.5 h-3.5 text-hm-violet shrink-0" />
-            <span className="truncate">已默认隐藏 {hiddenOpsLiteCount} 个仅运维模式节点 · 点击展示</span>
+            <span className="truncate">显示 {hiddenOpsLiteCount} 个仅运维模式节点</span>
           </button>
         </div>
       )}
@@ -1080,7 +1080,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               }}
               className="w-full"
             >
-              重置默认
+              重置筛选
             </GlassButton>
             <GlassButton
               size="md"
