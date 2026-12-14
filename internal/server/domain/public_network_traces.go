@@ -14,18 +14,66 @@ import (
 const publicTraceLimit = 20
 
 // 调用前须按游客门户的来源与对端白名单校验目标。镜像行的观测源由游客选择，不能固定为探测任务的源。
-func publicGlobalTracePeer(t model.NetProbeTarget, sourceID string, hosts map[string]model.Host, cfg model.GlobalTraceConfig) (string, string, bool) {
+func publicGlobalPeerLink(t model.NetProbeTarget, sourceID string, hosts map[string]model.Host) (string, model.GlobalTraceLink, bool) {
 	link, ok := model.GlobalTraceLinkForTarget(t)
-	if !ok || !globalTraceMember(hosts[link.A]) || !globalTraceMember(hosts[link.B]) || !cfg.Contains(link) {
-		return "", "", false
+	if !ok || !globalTraceMember(hosts[link.A]) || !globalTraceMember(hosts[link.B]) {
+		return "", link, false
 	}
 	switch sourceID {
 	case link.A:
-		return link.B, link.Family, true
+		return link.B, link, true
 	case link.B:
-		return link.A, link.Family, true
+		return link.A, link, true
 	}
-	return "", "", false
+	return "", link, false
+}
+
+func publicGlobalTracePeer(t model.NetProbeTarget, sourceID string, hosts map[string]model.Host, cfg model.GlobalTraceConfig) (string, string, bool) {
+	peer, link, ok := publicGlobalPeerLink(t, sourceID, hosts)
+	if !ok || !cfg.Contains(link) {
+		return "", "", false
+	}
+	return peer, link.Family, true
+}
+
+// 先从当前可公开的直连目标（含反向镜像）选出每个对端、每个地址族的详情入口，
+// 再批查历史取交集。某一族在延迟时间窗内没有样本时，另一族的行仍可进入其历史。
+func (s *Service) publicGlobalTraceTargets(sourceID string, allowedTargets map[string]model.NetProbeTarget, hosts map[string]model.Host, cfg model.GlobalTraceConfig) map[string]map[string]string {
+	if len(cfg.Links) == 0 {
+		return nil
+	}
+	targets := make(map[string]map[string]string)
+	var peers []string
+	for _, t := range allowedTargets {
+		peer, family, ok := publicGlobalTracePeer(t, sourceID, hosts, cfg)
+		if !ok {
+			continue
+		}
+		if targets[peer] == nil {
+			targets[peer] = make(map[string]string, 2)
+			peers = append(peers, peer)
+		}
+		// 同一主机对、同一族的不同协议与双向任务共用历史。固定入口，避免 map 遍历顺序影响快照。
+		id := publicTargetID(t.ID, string(t.RouteMode), t.RelayHostID)
+		if prev := targets[peer][family]; prev == "" || id < prev {
+			targets[peer][family] = id
+		}
+	}
+	families, err := s.Meta.GlobalTraceFamilies(sourceID, peers)
+	if err != nil || len(families) == 0 {
+		return nil
+	}
+	for peer, ids := range targets {
+		for family := range ids {
+			if !slices.Contains(families[peer], family) {
+				delete(ids, family)
+			}
+		}
+		if len(ids) == 0 {
+			delete(targets, peer)
+		}
+	}
+	return targets
 }
 
 // 四网追踪按城市、运营商、协议族去重，每组只执行当前的 TCP 目标。

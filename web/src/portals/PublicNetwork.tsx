@@ -1,15 +1,18 @@
 import { useNetworkSeries, type PublicSeriesTarget } from '../hooks/useNetworkSeries';
 import { useChinaRouteSelection } from '../hooks/useChinaRouteSelection';
 import { publicChinaIsps, publicChinaLine, publicChinaTargets, type PublicChinaCell } from '../utils/chinaPublicTargets';
-import { disableUnavailablePublicTrace, makePublicPinKey, publicTraceLinks } from '../utils/networkPublicTraces';
+import { ObservationBar } from '../components/network/ObservationBar';
+import { Switch } from '../components/ui/GlassControls';
+import { recordedFamilies } from '../utils/networkObservation';
+import type { GlobalTraceFamily } from '../utils/networkGlobalTrace';
+import { disableUnavailablePublicTrace, makePublicPinKey, publicTraceLinks, publicHistoryIndex, publicObservationTargets, publicRouteKey } from '../utils/networkPublicTraces';
 import { PublicTraceButton } from '../components/network/PublicTraceButton';
 import type { ChinaRouteRecord } from '../utils/chinaRouteSelection';
 import { GlobePlaybackButton } from '../components/GlobePlaybackButton';
 import { GlobalMapToolbar, GlobeToolbar } from '../components/GlobeToolbar';
-import { dedupePhysicalGeoTargets } from '../utils/globeDedupe';
 import { GlobalGlobeStage } from '../components/GlobalGlobeStage';
 import { GroupedSourceDock, NetworkSourcePill } from '../components/GroupedSourceDock';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, Globe, Grid3X3,
   Pin, Table2, X
@@ -37,7 +40,7 @@ import {
 } from '../components/ChinaISPStage';
 import { buildPublicGlobalTargetKey, buildCrossSourceMeta, formatChartLineTitle } from '../utils/networkLabels';
 import {
-  groupNodesByContinent,
+  groupNodesByContinent, hasGlobeCoordinates,
   pickDefaultSource,
 } from '../utils/continents';
 import type { GlobeRegionKey } from '../utils/globeMath';
@@ -668,13 +671,10 @@ const PublicGlobalListView: React.FC<PublicGlobalListViewProps> = React.memo(({
 }) => {
   const bbByKey = useMemo(() => {
     const byId = new Map<string, any>();
-    const byName = new Map<string, any>();
     for (const n of backbone?.nodes || []) {
       if (n?.id) byId.set(String(n.id).replace(/^peer:/, '').trim(), n);
-      const nm = String(n?.name || '').trim().toLowerCase();
-      if (nm && !byName.has(nm)) byName.set(nm, n);
     }
-    return { byId, byName };
+    return byId;
   }, [backbone]);
 
   const srcMetaById = useMemo(() => {
@@ -692,7 +692,7 @@ const PublicGlobalListView: React.FC<PublicGlobalListViewProps> = React.memo(({
       const pid = String(h?.public_id || '');
       if (!pid || seen.has(pid)) continue;
       seen.add(pid);
-      const bb = bbByKey.byId.get(pid) || bbByKey.byName.get(String(h?.alias || '').trim().toLowerCase()) || null;
+      const bb = bbByKey.get(pid) || null;
       const sm = srcMetaById.get(pid) || null;
       list.push({
         ...publicHostRow(h),
@@ -714,7 +714,7 @@ const PublicGlobalListView: React.FC<PublicGlobalListViewProps> = React.memo(({
       const pid = String(s?.source_public_id || '');
       if (!pid || seen.has(pid)) continue;
       seen.add(pid);
-      const bb = bbByKey.byId.get(pid) || bbByKey.byName.get(String(s?.source_alias || '').trim().toLowerCase()) || null;
+      const bb = bbByKey.get(pid) || null;
       list.push({
         public_id: pid,
         alias: s.source_alias || pid,
@@ -868,6 +868,16 @@ const PublicGlobalListView: React.FC<PublicGlobalListViewProps> = React.memo(({
 PublicGlobalListView.displayName = 'PublicGlobalListView';
 
 interface PublicGlobalNetworkSectionProps {
+  endpoints: React.ReactNode;
+  family: GlobalTraceFamily;
+  onFamilyChange: (family: GlobalTraceFamily) => void;
+  onInspectTrace: (point: GeoNodePoint) => void;
+  missingPeer: boolean;
+  showChinaPoints: boolean;
+  canShowChinaPoints: boolean;
+  onToggleChinaPoints: (visible: boolean) => void;
+  failed: boolean;
+  onRetry: () => void;
   isMobile: boolean;
   viewMode: PublicGlobalViewMode;
   onChangeViewMode: (next: PublicGlobalViewMode) => void;
@@ -957,13 +967,22 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
   onFocusGlobalGroup,
   onCompareGlobalGroup,
   chartOpen, onChartOpenChange, onInspectTarget, targetSourceId,
+  endpoints, family, onFamilyChange, onInspectTrace, missingPeer, failed, onRetry,
+  canShowChinaPoints, showChinaPoints, onToggleChinaPoints,
 }) => {
   const [soloRoute, setSoloRoute] = useState<string | null>(null);
   const [regionFocusRequest, setRegionFocusRequest] = useState(0);
   const [hoveredGlobalTargetId, setHoveredGlobalTargetId] = useState<string | null>(null);
   useEffect(() => {
     setHoveredGlobalTargetId(null);
+    setSoloRoute(null);
   }, [sourcePublicId, lockSourceNonce]);
+  const topology: 'source' | 'backbone' = lockSourceNonce || chartOpen ? 'source' : 'backbone';
+  const returnToBackbone = useCallback(() => {
+    setHoveredGlobalTargetId(null);
+    setSoloRoute(null);
+    onUnlockSource();
+  }, [onUnlockSource]);
 
   const showBackboneTitle =
     focusRegion === 'GLOBAL' &&
@@ -987,6 +1006,8 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
   const worldMapProps = useMemo(
     () => ({
       source: geoSource,
+      topology: hasGlobalNetwork ? topology : undefined,
+      onSelectTrace: onInspectTrace,
       targets: geoTargets,
       backbone,
       focusRegion,
@@ -1005,7 +1026,7 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
       onInspectSource: inspectSource, detailPanelOpen: chartOpen, targetSourceId,
       onPreviewModeChange,
       lockSourceNonce,
-      onUnlockSource,
+      onUnlockSource: returnToBackbone,
       loading: netLoading,
       hostTelemetry,
       onOpenChinaNet: onJumpChinaNode,
@@ -1027,7 +1048,7 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
       publicGlobalSourcePicker, onInspectTarget, inspectSource, chartOpen, targetSourceId,
       onPreviewModeChange,
       lockSourceNonce,
-      onUnlockSource,
+      returnToBackbone, topology, hasGlobalNetwork, onInspectTrace,
       netLoading,
       hostTelemetry,
       onJumpChinaNode,
@@ -1058,6 +1079,7 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
       sourcePublicId,
       sourceLabel,
       targets: safeChartTargets,
+      familyFilter: family, setFamilyFilter: onFamilyChange,
       traceActions,
       metricStat,
       lightTheme,
@@ -1070,7 +1092,7 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
     [
       sourcePublicId,
       sourceLabel,
-      safeChartTargets,
+      safeChartTargets, family, onFamilyChange,
       traceActions,
       metricStat,
       lightTheme,
@@ -1087,7 +1109,17 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
     setSoloRoute(null);
     setHoveredGlobalTargetId(null);
   };
-  const chart = chartOpen && hasGlobalNetwork && (
+  const noTarget = sortedGlobalTargets.length === 0;
+  const message = failed && !targetSourceId ? (
+    <div role="alert" className="pointer-events-auto flex items-center gap-2">
+      加载观测源失败
+      <button className="hm-pill-btn h-7 px-3" onClick={onRetry}>重新加载</button>
+    </div>
+  ) : !targetSourceId ? '正在加载观测源…'
+    : noTarget ? '当前观测源暂无公开的直连数据'
+    : missingPeer ? '当前观测源没有到这个目标的公开线路，请选择其他目标。' : null;
+  const chart = chartOpen && hasGlobalNetwork && (message
+    ? <div role="status" className="flex justify-center p-8 text-xs text-[var(--hm-muted)]">{message}</div> :
     <div onPointerDownCapture={onChartInteraction} onKeyDownCapture={onChartInteraction}>
       <RetryableLazy
         loader={loadPublicGlobalTLSChart}
@@ -1119,8 +1151,7 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
       onChange={(v) => {
         onChangeViewMode(v);
         if (v === 'list') {
-          setHoveredGlobalTargetId(null);
-          onChartOpenChange(false);
+          closeChart();
         }
       }}
       options={[
@@ -1152,9 +1183,32 @@ const PublicGlobalNetworkSection: React.FC<PublicGlobalNetworkSectionProps> = Re
     <div className="space-y-5">
       <div className="min-w-0">
         {viewMode === 'globe' ? (
-          <GlobalGlobeStage open={chartOpen} onClose={closeChart} panel={chart}
-            toolbar={<GlobalMapToolbar region={focusRegion} onRegionChange={next => { onChangeFocusRegion(next); setRegionFocusRequest(n => n + 1); }} picker={publicGlobalSourcePicker}>
-              {hasGlobalNetwork && sortedGlobalTargets.length > 0 && <GlassButton size="sm" icon={<Activity />} onClick={inspectSource}>链路趋势</GlassButton>}
+          <GlobalGlobeStage open={chartOpen} onClose={closeChart} focusRequest={lockSourceNonce}
+            panel={chart} heading={endpoints}
+            toolbar={<GlobalMapToolbar region={focusRegion} picker={publicGlobalSourcePicker}
+              onRegionChange={next => { onChangeFocusRegion(next); setRegionFocusRequest(n => n + 1); }}
+              observation={hasGlobalNetwork ? {
+                visitor: true,
+                topology,
+                onChange: mode => mode === 'backbone' ? returnToBackbone()
+                  : publicGlobalSourcePicker.onSelectSource(sourcePublicId),
+                endpoints: !chartOpen && endpoints,
+                notice: !chartOpen && message && topology === 'source' && (
+                  <div className="hm-globe-strip mx-auto mt-1.5 w-fit max-w-full px-3 py-1.5 text-[11px]">{message}</div>
+                ),
+              } : undefined}>
+              {hasGlobalNetwork && !chartOpen && !noTarget && (
+                <button className="hm-pill-btn hm-public-trend h-7 gap-1 px-2" type="button"
+                  aria-label="链路趋势" title="链路趋势" onClick={inspectSource}>
+                  <Activity size={13} /><span>链路趋势</span>
+                </button>
+              )}
+              {canShowChinaPoints && (
+                <label className="inline-flex h-7 cursor-pointer items-center gap-2 whitespace-nowrap text-[11px] font-medium">
+                  中国四网观测点
+                  <Switch size="sm" aria-label="显示中国四网观测点" checked={showChinaPoints} onChange={onToggleChinaPoints} />
+                </label>
+              )}
               {viewSwitch}
             </GlobalMapToolbar>}>
             {globe}
@@ -1216,8 +1270,11 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   const [focusRegion, setFocusRegion] = useState<GlobeRegionKey>('GLOBAL');
 
   const [selectedGlobalGeoId, setSelectedGlobalGeoId] = useState<string>('');
-  const [selectedGlobalFocusKeys, setSelectedGlobalFocusKeys] = useState<string[] | null>(null);
-  const [selectedGlobalFocusLabel, setSelectedGlobalFocusLabel] = useState<string>('');
+  const [globalPeer, setGlobalPeer] = useState('');
+  const [globalFamily, setGlobalFamily] = useState<GlobalTraceFamily>('ipv4');
+  const [showChinaPoints, setShowChinaPoints] = useState(false);
+  const [groupFocusKeys, setSelectedGlobalFocusKeys] = useState<string[] | null>(null);
+  const [groupFocusLabel, setSelectedGlobalFocusLabel] = useState<string>('');
 
   const [selected, setSelectedLines] = useState<PublicSelectedLine[]>([]);
   const [pinned, setPinnedLines] = useState<PublicPinnedLine[]>([]);
@@ -1227,6 +1284,19 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   const [publicChartOpen, setPublicChartOpen] = useState(false);
   const [traceKey, setTraceKey] = useState('');
   const closeTrace = useCallback(() => setTraceKey(''), []);
+
+  // 新发布的目录可能收回部分对端。使旧版缓存及仍在途的请求一起失效。
+  const projectionVersion = data?.config?.projection_version;
+  const projectionRef = useRef(projectionVersion);
+  useLayoutEffect(() => {
+    if (projectionRef.current === projectionVersion) return;
+    projectionRef.current = projectionVersion;
+    netReqRef.current++;
+    setNetCache({});
+    setFailedSource('');
+    setNetLoading(false);
+    closeTrace();
+  }, [projectionVersion, closeTrace]);
 
   // 老版摘要接口不可用时，完整概览已包含观测源快照。
   useEffect(() => {
@@ -1340,15 +1410,18 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   // 所有用户手动切源入口统一经此函数：递增 lockSourceNonce 锁定全球地球源中心；初始化与自动轮播/15s 刷新绝不调用
   const holdGlobalChartView = useCallback(() => setLockSourceNonce(n => n || 1), []);
   const pickSourceManually = useCallback((nextPubId: string) => {
-    if (!nextPubId) return;
+    if (!nextPubId || !globalSourceIdSet.has(nextPubId)) return;
+    // 交换两端只接受已发布的观测源。其他切源保留对端，等新投影确认后才绘制及读取时序。
+    if (publicChartOpen && globalPeer === nextPubId) setGlobalPeer(selectedSourcePubId);
+    else if (!publicChartOpen) setGlobalPeer('');
+    closeTrace();
     setSelectedSourcePubId(nextPubId);
     setFocusRegion('GLOBAL');
-    setPublicChartOpen(false);
     setSelectedGlobalGeoId('');
     setSelectedGlobalFocusKeys(null);
     setSelectedGlobalFocusLabel('');
     setLockSourceNonce((n) => n + 1);
-  }, []);
+  }, [globalSourceIdSet, publicChartOpen, globalPeer, selectedSourcePubId, closeTrace]);
 
   const resumeChinaTour = useCallback(() => {
     setChinaSourceLocked(false);
@@ -1396,7 +1469,14 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
 
   const handleUnlockGlobalSource = useCallback(() => {
     setLockSourceNonce(0);
-  }, []);
+    setFocusRegion('GLOBAL');
+    setPublicChartOpen(false);
+    setGlobalPeer('');
+    setSelectedGlobalGeoId('');
+    setSelectedGlobalFocusKeys(null);
+    setSelectedGlobalFocusLabel('');
+    closeTrace();
+  }, [closeTrace]);
 
   const jumpToChinaNode = useCallback(
     (publicId: string) => {
@@ -1460,19 +1540,20 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   // 中国四网自动顺序轮播时，提前静默预加载下一节点快照到缓存，切换零闪烁
   const prefetchPublicNetwork = useCallback((srcPubId: string) => {
     if (!srcPubId) return;
+    const version = projectionRef.current;
     apiFetch<any>(`/api/public/network?source_public_id=${encodeURIComponent(srcPubId)}`, {
       skipAuthRedirect: true,
     })
       .then((res) => {
-        if (aliveRef.current && res?.network?.source_public_id === srcPubId) {
-          setNetCache((prev) => (prev[srcPubId] ? prev : { ...prev, [srcPubId]: res.network }));
+        if (aliveRef.current && projectionRef.current === version && res?.network?.source_public_id === srcPubId) {
+          setNetCache((prev) => (Object.hasOwn(prev, srcPubId) ? prev : { ...prev, [srcPubId]: res.network }));
         }
       })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (tab === 'china' && !chinaSourceLocked && nextChinaTourId && !netCache[nextChinaTourId]) {
+    if (tab === 'china' && !chinaSourceLocked && nextChinaTourId && !Object.hasOwn(netCache, nextChinaTourId)) {
       prefetchPublicNetwork(nextChinaTourId);
     }
   }, [tab, chinaSourceLocked, nextChinaTourId, netCache, prefetchPublicNetwork]);
@@ -1490,10 +1571,15 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
         setNetCache((prev) => ({ ...prev, [srcPubId]: res.network }));
         setFailedSource('');
       } else {
+        setNetCache((prev) => ({ ...prev, [srcPubId]: null }));
         setFailedSource(srcPubId);
       }
-    } catch {
-      if (aliveRef.current && seq === netReqRef.current) setFailedSource(srcPubId);
+    } catch (err: any) {
+      if (!aliveRef.current || seq !== netReqRef.current) return;
+      if (err?.status === 403 || err?.status === 404) {
+        setNetCache((prev) => ({ ...prev, [srcPubId]: null }));
+      }
+      setFailedSource(srcPubId);
     } finally {
       if (aliveRef.current && seq === netReqRef.current) setNetLoading(false);
     }
@@ -1513,7 +1599,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
       clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isNetworkTabActive, selectedSourcePubId, loadActiveNetwork]);
+  }, [isNetworkTabActive, selectedSourcePubId, loadActiveNetwork, projectionVersion]);
 
   useVisibilityRefresh(
     () => {
@@ -1523,12 +1609,11 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     Boolean(isNetworkTabActive && selectedSourcePubId)
   );
 
-  // 全球网络保持过渡快照；四网路径只消费当前有权查看的同源快照。
-  const lastGlobalNetwork = useRef<any>(null);
+  // 只展示当前授权的同源快照。明确撤回的源不可回退到旧概览。
   const activeNet = useMemo(() => {
     if (!selectedSourcePubId || (tab === 'china' && !chinaSourceIdSet.has(selectedSourcePubId))) return null;
     let found: any = null;
-    if (netCache[selectedSourcePubId]) {
+    if (Object.hasOwn(netCache, selectedSourcePubId)) {
       found = netCache[selectedSourcePubId];
     } else {
       const fromOverview = (data?.networks || []).find((n: any) => n.source_public_id === selectedSourcePubId);
@@ -1538,14 +1623,9 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
         found = data.network;
       }
     }
-    // 加载期间允许延续地图动画。失败时不可把上个观测源的结果标为当前观测源。
-    if (tab === 'china' || failedSource === selectedSourcePubId) {
-      return found?.source_public_id === selectedSourcePubId ? found : null;
-    }
-    if (found) lastGlobalNetwork.current = found;
-    const previous = lastGlobalNetwork.current;
-    return found ?? (previous && globalSourceIdSet.has(previous.source_public_id) ? previous : null);
-  }, [netCache, data, selectedSourcePubId, tab, chinaSourceIdSet, failedSource, globalSourceIdSet]);
+    if (tab === 'global' && !globalSourceIdSet.has(selectedSourcePubId)) return null;
+    return found?.source_public_id === selectedSourcePubId ? found : null;
+  }, [netCache, data, selectedSourcePubId, tab, chinaSourceIdSet, globalSourceIdSet]);
 
   const chinaCells = useMemo(() => activeNet?.allow_china_isp === true && activeNet.has_china_isp !== false
     ? publicChinaTargets(activeNet.china_isp) : [], [activeNet]);
@@ -1764,22 +1844,19 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     });
   }, []);
 
+  const publishedTargets = useMemo(() => {
+    if (activeNet?.source_public_id !== selectedSourcePubId || activeNet?.allow_global_net !== true) return [];
+    return (activeNet.target_ranking || []).filter((t: any) =>
+      typeof t.public_target_id === 'string' && t.public_target_id.startsWith('ptgt_') &&
+      (t.route_mode || 'direct') === 'direct' && !t.via_relay && !t.relay_host_id &&
+      ((!t.peer_public_id && t.category !== 'mesh') || cfg.show_mesh_in_public === true));
+  }, [activeNet, selectedSourcePubId, cfg.show_mesh_in_public]);
+  const isChinaPoint = (t: any) => !t.peer_public_id && t.category !== 'mesh' &&
+    (t.category === 'china_isp' || t.region === 'CN');
+  const canShowChinaPoints = activeNet?.allow_china_isp === true && chinaSourceIdSet.has(selectedSourcePubId) &&
+    publishedTargets.some(isChinaPoint);
   const sortedGlobalTargets = useMemo(() => {
-    if (activeNet?.source_public_id !== selectedSourcePubId) return [];
-    const allowChinaOnActive =
-      typeof activeNet?.allow_china_isp === 'boolean' ? activeNet.allow_china_isp : true;
-    const isChinaIspItem = (t: any) =>
-      t.category !== 'mesh' && (t.category === 'china_isp' || t.region === 'CN');
-    const raw: any[] = (activeNet?.target_ranking || []).filter((t: any) => {
-      if ((t.route_mode || 'direct') === 'relay' || t.relay_host_id) return false;
-      if (!allowChinaOnActive && isChinaIspItem(t)) return false;
-      return true;
-    });
-    const filtered =
-      chinaCells.length > 0
-        ? raw.filter((t) => !isChinaIspItem(t))
-        : raw;
-    const list = (filtered.length > 0 ? filtered : raw).slice();
+    const list: any[] = publishedTargets.filter((t: any) => !isChinaPoint(t) || (canShowChinaPoints && showChinaPoints));
     list.sort((a, b) => {
       const aVal = pickMetric(a);
       const bVal = pickMetric(b);
@@ -1790,7 +1867,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     });
     return list;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeNet, selectedSourcePubId, chinaCells.length, metricStat]);
+  }, [publishedTargets, showChinaPoints, canShowChinaPoints, metricStat]);
 
   const traceLinks = useMemo(() => publicTraceLinks({
     tab, config: cfg, sources: networkSources.filter(s => s.source_public_id !== failedSource),
@@ -1800,6 +1877,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   const traceActions = useMemo(() => new Map(
     Array.from(traceLinks.keys(), key => [key, () => setTraceKey(key)] as const)
   ), [traceLinks]);
+  const traceIndex = useMemo(() => publicHistoryIndex(traceLinks, selectedSourcePubId), [traceLinks, selectedSourcePubId]);
   const activeTrace = traceLinks.get(traceKey);
   useEffect(() => {
     if (traceKey && !activeTrace) closeTrace();
@@ -2080,16 +2158,18 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     const order: string[] = [];
     for (let idx = 0; idx < sortedGlobalTargets.length; idx++) {
       const t: any = sortedGlobalTargets[idx];
-      if (!t.lat && !t.lon) continue;
       const iataKey = (t.iata || '').trim().toUpperCase();
       const cityKey = (t.city || '').trim();
       const coordKey = `${Number(t.lat || 0).toFixed(2)},${Number(t.lon || 0).toFixed(2)}`;
-      const groupKey = iataKey || cityKey || coordKey;
-      const pubId = String(t.public_target_id || t.target_id || idx);
+      const pubId = t.public_target_id;
+      const groupKey = iataKey || cityKey || (hasGlobeCoordinates(t) ? coordKey : pubId);
       const pt: GeoNodePoint = {
         id: pubId,
         targetId: pubId,
-        name: t.target_name,
+        targetHostId: t.peer_public_id,
+        traceFamilies: recordedFamilies(traceIndex, t.peer_public_id),
+        hasChinaISP: isChinaPoint(t),
+        name: t.target_name || '目标节点',
         iata: t.iata,
         region: t.region,
         protocol: t.protocol,
@@ -2119,36 +2199,59 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
       const members = groupMap.get(gk)!;
       const primary = members[0];
       if (members.length >= 2) {
-        return { ...primary, clusterTargets: members };
+        return { ...primary, clusterTargets: members, hasChinaISP: members.some(item => item.hasChinaISP) };
       }
       return primary;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortedGlobalTargets, metricStat, showNetworkAlerts]);
+  }, [sortedGlobalTargets, metricStat, showNetworkAlerts, traceIndex]);
 
-  const inspectPublicTarget = useCallback((point: GeoNodePoint) => {
-    if (!activeNetMatchesSource) return;
-    const id = point.targetId || point.id;
-    const cluster = geoTargets.find(city => (city.clusterTargets ?? [city]).some(t => t.id === id));
-    if (!cluster) return;
-    const physical = dedupePhysicalGeoTargets(cluster.clusterTargets ?? [cluster]).find(node =>
-      node.entries.some(t => t.id === id));
-    if (!physical) return;
+  const observationTargets = useMemo(() => publicObservationTargets(sortedGlobalTargets), [sortedGlobalTargets]);
+  const peerLines = observationTargets.get(globalPeer);
+  const activeLine = peerLines?.find(t => t.family === globalFamily && t.public_target_id === selectedGlobalGeoId)
+    ?? peerLines?.find(t => t.family === globalFamily) ?? peerLines?.[0];
+  const selectedGlobalFocusKeys = useMemo(() => globalPeer
+    ? peerLines?.map(buildPublicGlobalTargetKey) ?? null : groupFocusKeys, [globalPeer, peerLines, groupFocusKeys]);
+  const selectedGlobalFocusLabel = globalPeer ? activeLine?.target_name || '' : groupFocusLabel;
+  const selectPeer = useCallback((key: string, preferredId?: string) => {
+    const lines = observationTargets.get(key);
+    if (!lines || !activeNetMatchesSource) return;
+    const line = lines.find(t => t.public_target_id === preferredId)
+      ?? lines.find(t => t.family === globalFamily) ?? lines[0];
+    setGlobalPeer(key);
+    setGlobalFamily(line.family === 'ipv6' ? 'ipv6' : 'ipv4');
     setFocusRegion('GLOBAL');
-    setSelectedGlobalGeoId(id);
-    setSelectedGlobalFocusKeys(physical.entries.map(t =>
-      buildPublicGlobalTargetKey({ public_target_id: t.id, protocol: t.protocol, family: t.family })));
-    setSelectedGlobalFocusLabel(point.name || point.iata || '');
+    setSelectedGlobalGeoId(line.public_target_id || '');
+    setSelectedGlobalFocusKeys(null);
+    setSelectedGlobalFocusLabel('');
     setPublicChartOpen(true);
     setGlobalViewMode('globe');
     setLockSourceNonce(n => n + 1);
-  }, [activeNetMatchesSource, geoTargets]);
+  }, [observationTargets, activeNetMatchesSource, globalFamily]);
+
+  const inspectPublicTarget = useCallback((point: GeoNodePoint) => {
+    selectPeer(point.targetHostId || point.id, point.id);
+  }, [selectPeer]);
 
   const clearGlobalGeoFocus = useCallback(() => {
+    setGlobalPeer('');
     setSelectedGlobalGeoId('');
     setSelectedGlobalFocusKeys(null);
     setSelectedGlobalFocusLabel('');
   }, []);
+
+  const openPublicRoute = useCallback((peer: string, family: GlobalTraceFamily) => {
+    const key = publicRouteKey(selectedSourcePubId, peer, family);
+    if (!traceLinks.has(key)) return;
+    if (globalPeer !== peer) selectPeer(peer);
+    setTraceKey(key);
+  }, [selectedSourcePubId, traceLinks, globalPeer, selectPeer]);
+
+  const inspectPublicRoute = useCallback((point: GeoNodePoint) => {
+    const families = recordedFamilies(traceIndex, point.targetHostId);
+    if (!point.targetHostId || !families.length) return;
+    openPublicRoute(point.targetHostId, families.includes(globalFamily) ? globalFamily : families[0]);
+  }, [traceIndex, globalFamily, openPublicRoute]);
 
   // 游客端全球视图共因聚合态势条（严格脱敏：仅消费 public_target_id / 脱敏 label / iata）
   const { publicGlobalHealthGroups, publicGlobalMemberMetaMap } = useMemo(() => {
@@ -2161,7 +2264,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     const idSet = new Set<string>();
     const metaMap: Record<string, LinkHealthGroupMemberMeta> = {};
     for (const t of sortedGlobalTargets) {
-      const pid = String(t?.public_target_id || t?.target_id || '').trim();
+      const pid = String(t?.public_target_id || '').trim();
       if (!pid) continue;
       idSet.add(pid);
       if (!metaMap[pid]) {
@@ -2196,7 +2299,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
       const memberSet = new Set(members || []);
       if (memberSet.size === 0) return [];
       const base = sortedGlobalTargets.filter((t: any) =>
-        memberSet.has(String(t?.public_target_id || t?.target_id || ''))
+        memberSet.has(String(t?.public_target_id || ''))
       );
       if (base.length === 0) return [];
       const wantFam = group.family ? String(group.family).trim().toLowerCase() : '';
@@ -2231,7 +2334,8 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
       const matched = matchPublicGlobalGroupTargets(group.members, group);
       if (matched.length === 0) return;
       const first = matched[0];
-      const pid = String(first.public_target_id || first.target_id || '');
+      const pid = first.public_target_id;
+      setGlobalPeer('');
       const keys = Array.from(new Set(matched.map(buildPublicGlobalTargetKey)));
       setSelectedGlobalGeoId(pid);
       setLockSourceNonce(n => n + 1);
@@ -2249,7 +2353,8 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
       const matched = matchPublicGlobalGroupTargets(members, group);
       if (matched.length === 0) return;
       const keys = Array.from(new Set(matched.map(buildPublicGlobalTargetKey)));
-      setSelectedGlobalGeoId(String(matched[0].public_target_id || matched[0].target_id || ''));
+      setGlobalPeer('');
+      setSelectedGlobalGeoId(matched[0].public_target_id);
       setLockSourceNonce(n => n + 1);
       setFocusRegion('GLOBAL');
       setSelectedGlobalFocusKeys(keys);
@@ -2276,6 +2381,11 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
   );
   const effectiveGlobalViewMode: PublicGlobalViewMode = hasAnyGlobeCoord ? globalViewMode : 'list';
 
+  const publicEndpoints = (
+    <ObservationBar picker={publicGlobalSourcePicker} targets={observationTargets} targetKey={globalPeer}
+      history={traceIndex} loading={netLoading && !activeNetMatchesSource} failed={networkError}
+      onPick={selectPeer} onTrace={openPublicRoute} traceFamily={globalFamily} showingTrace={false} />
+  );
   const tabs: PublicOverview['tabs'] = [];
   if (hasGlobalOverview) tabs.push({ value: 'global', label: '全球网络', icon: isMobile ? undefined : <Globe /> });
   if (hasChinaNetwork) tabs.push({ value: 'china', label: '中国四网', icon: isMobile ? undefined : <Grid3X3 /> });
@@ -2291,7 +2401,7 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
     retry: () => loadActiveNetwork(selectedSourcePubId, !activeNet),
     content: (
       <>
-        {/* 1. 全球网络（核心首页：3D 地球融合主机状态卡片 + 纯图标地球/列表视图切换 + TLS 延迟趋势，无上方多余源节点选择栏） */}
+        {/* 全球网络共用全网与单源控件，观测目标和历史只取公开投影。 */}
         {tab === 'global' && hasGlobalOverview && (
           <div className="space-y-5 min-w-0">
             <PublicGlobalNetworkSection
@@ -2304,11 +2414,23 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
               globalBackbonePreview={globalBackbonePreview}
               onPreviewModeChange={setGlobalBackbonePreview}
               onChartInteraction={holdGlobalChartView}
-              selectedGlobalGeoId={selectedGlobalGeoId}
+              selectedGlobalGeoId={globalPeer ? activeLine?.public_target_id || '' : selectedGlobalGeoId}
+              endpoints={publicEndpoints}
+              family={globalFamily} onFamilyChange={setGlobalFamily} onInspectTrace={inspectPublicRoute}
+              missingPeer={!!globalPeer && !peerLines}
+              failed={networkError} onRetry={() => loadActiveNetwork(selectedSourcePubId, true)}
+              canShowChinaPoints={canShowChinaPoints} showChinaPoints={showChinaPoints}
+              onToggleChinaPoints={visible => {
+                setShowChinaPoints(visible);
+                if (!visible && activeLine && isChinaPoint(activeLine)) {
+                  clearGlobalGeoFocus();
+                  setPublicChartOpen(false);
+                }
+              }}
               selectedGlobalFocusKeys={selectedGlobalFocusKeys}
               selectedGlobalFocusLabel={selectedGlobalFocusLabel}
               onClearGlobalGeoFocus={clearGlobalGeoFocus}
-              sourcePublicId={activeNet?.source_public_id || selectedSourcePubId}
+              sourcePublicId={selectedSourcePubId}
               sourceLabel={sourceLabel}
               geoSource={geoSource}
               geoTargets={geoTargets}
@@ -2711,7 +2833,17 @@ export function usePublicNetwork({ data, hosts, tab, setTab, lightTheme, isMobil
             fallback={<LoadingPill label="正在加载逐跳路由…" />}
             props={{
               ...activeTrace, onClose: closeTrace,
-              onUnavailable: () => setNetCache(prev => disableUnavailablePublicTrace(prev, tab, activeTrace)),
+              families: recordedFamilies(traceIndex, activeTrace.publicPeerId),
+              onFamilyChange: (family: GlobalTraceFamily) => {
+                if (activeTrace.publicPeerId) openPublicRoute(activeTrace.publicPeerId, family);
+              },
+              onUnavailable: () => {
+                setNetCache(prev => disableUnavailablePublicTrace(prev, tab, activeTrace));
+                // 当前地址族被拒绝时，立即核对整个源的发布范围，避免另一族的旧入口等到下轮刷新。
+                if (tab === 'global' && selectedSourcePubId === activeTrace.publicSourceId) {
+                  void loadActiveNetwork(selectedSourcePubId);
+                }
+              },
             }}
           />
         )}

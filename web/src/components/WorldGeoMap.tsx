@@ -314,6 +314,8 @@ function lookupHostTelemetry(
   if (cleanId) {
     const hit = idx.byId.get(cleanId);
     if (hit) return hit;
+    // 公开标识有确定的主体，不能把同名主机的遥测或操作关联到它。
+    if (cleanId.startsWith('pub_') || cleanId.startsWith('ptgt_')) return null;
   }
   const cleanName = String(rawName || '').trim().toLowerCase();
   if (cleanName) {
@@ -632,9 +634,8 @@ function buildTargetTooltipHtml(
     const dotHtml = dotCol
       ? `<span style="width:${compactMini ? 5 : 6}px;height:${compactMini ? 5 : 6}px;border-radius:99px;background:${dotCol};display:inline-block;flex-shrink:0${hm && hm.online && !hm.stale && !showAlertDot ? ';box-shadow:0 0 6px rgba(48,209,88,0.5)' : ''}"></span>`
       : '';
-    const history = m.primary.traceFamilies;
-    const traceTag = history?.length
-      ? `<b style="color:var(--hm-accent);font-size:10px;white-space:nowrap">MTR${compactMini ? '' : ' ' + history.map(f => f === 'ipv4' ? 'v4' : 'v6').join('/')}</b>`
+    const traceTag = m.entries.some(entry => entry.traceFamilies?.length)
+      ? '<span class="hm-mtr-tag">MTR</span>'
       : '';
     const scoreHtml =
       !compactMini && hm && hm.online && !hm.stale && typeof hm.healthScore === 'number' && hm.healthScore > 0 && !denseTelemetry
@@ -1356,6 +1357,7 @@ function matchSourceOption(
   if (idClean) {
     const byId = sources.find((s) => s.id === idClean);
     if (byId) return byId;
+    if (idClean.startsWith('pub_') || idClean.startsWith('ptgt_')) return null;
   }
   const nameClean = String(name || '').trim().toLowerCase();
   if (nameClean) {
@@ -1391,9 +1393,10 @@ function computePopoverPosition(
         Math.max(240, boxW - 16),
         Math.min(388, Math.max(324, anchorRect ? Math.max(368, Math.round(anchorRect.width + 18)) : 376))
       );
-  const rowH = isCompact ? 62 : hasAnyTelemetry ? 128 : 74;
+  // 展开后的每一行都含操作栏。把列表内边距和行间距算入高度，靠近地图底边时向上让出空间。
+  const rowH = isCompact ? 62 : hasAnyTelemetry ? 156 : 88;
   const maxH = isCompact ? Math.max(116, boxH - 12) : Math.min(430, Math.max(200, boxH - 20));
-  const estH = Math.min(maxH, 74 + Math.max(1, rowCount) * rowH);
+  const estH = Math.min(maxH, (isCompact ? 74 : 96) + Math.max(1, rowCount) * rowH);
 
   const effAvoid =
     avoidRect ??
@@ -1810,7 +1813,9 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
         className={`${compactBox ? 'p-1.5 space-y-1.5 max-h-[126px]' : 'p-2.5 space-y-2 max-h-[328px]'} overflow-y-auto`}
       >
         {rendered.items.map((item, idx) => {
-          const hm = lookupHostTelemetry(telemetryIdx, item.sourceId || item.hostId, item.name) ?? item.telemetry ?? null;
+          const identity = item.sourceId || item.hostId || item.targetLineKey?.slice(4);
+          const hm = lookupHostTelemetry(telemetryIdx, identity, item.name) ??
+            (identity?.startsWith('pub_') ? null : item.telemetry ?? null);
           const onlineActive = hm ? hm.online && !hm.stale : true;
           const hasRtt = Boolean(item.v4 || item.v6 || item.fallback);
           const showAlertDot =
@@ -1820,7 +1825,9 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
           const canJumpChina = Boolean(onOpenChinaNet && (hm?.hasChinaNet || item.hasChinaNet) && targetHostId);
           const canOpenDetail = Boolean(onOpenHostDetail && targetHostId && !compactBox);
           const showTargetAction = Boolean(onSelectTarget && !item.isCurrent && targetHostId !== sourcePicker.activeSourceId);
-          const target = targetByKey.get(item.targetLineKey ?? item.key) ?? targetByKey.get(`host:${targetHostId}`);
+          const line = targetByKey.get(item.targetLineKey ?? item.key);
+          const target = line && (!targetHostId.startsWith('pub_') || line.targetHostId === targetHostId)
+            ? line : targetByKey.get(`host:${targetHostId}`);
           const isDestination = Boolean(target && routeTargetId && (target.id === routeTargetId || target.targetId === routeTargetId));
           const hasActions = canPick || canJumpChina || canOpenDetail || showTargetAction;
 
@@ -1973,7 +1980,7 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
                         )}
                         {onSelectTrace && target?.traceFamilies?.length ? (
                           <button type="button" title="查看该节点的双向路由历史"
-                            className="hm-pill-btn h-6 px-2 text-[10px] font-semibold text-hm-accent"
+                            className="hm-mtr-tag"
                             onClick={() => { onClose(); onSelectTrace(target); }}>MTR</button>
                         ) : null}
                         {showTargetAction && (
@@ -2469,14 +2476,14 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         }
       }
 
-      const showTrace = (isSel || physicalCount === 1) && Boolean(line.traceFamilies?.length);
-      const baseLabel = (t.iata || line.name) + (showTrace ? ' · MTR' : '');
+      const showTrace = selected ? Boolean(selected.traceFamilies?.length) : rawSubs.some(s => s.traceFamilies?.length);
       nextNodes.push({
         id: nodeId,
         arcId,
         lon: t.lon,
         lat: t.lat,
-        label: baseLabel,
+        label: t.iata || line.name,
+        hasMTR: showTrace,
         labelTone: 'default',
         color: col,
         size: isSel ? (isCompact ? 5 : 6.2) : isCompact ? 3.8 : 4.6,
@@ -2554,7 +2561,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         continue;
       }
       const normName = String(h.alias || '').trim().toLowerCase();
-      if ((h.id && seenIds.has(h.id)) || (normName && seenNames.has(normName))) continue;
+      if (h.id ? seenIds.has(h.id) : seenNames.has(normName)) continue;
       if (h.id) seenIds.add(h.id);
       if (normName) seenNames.add(normName);
       nodes.push({
@@ -2617,6 +2624,25 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
 
   // resetKey 严禁包含 previewActive，防止退出预览瞬间意外重置回自动预览或弹跳视角
   const resetKey = `${focusRegion}|${regionFocusRequest}|${source?.name || ''}|${source?.lat?.toFixed(2) || ''},${source?.lon?.toFixed(2) || ''}`;
+
+  // 游客浮窗不能继续使用撤回的主机信息或改指其他对端的旧任务。普通采样刷新不关闭浮窗。
+  const publicDirectory = useMemo(() => {
+    if ((!inlinePicker && !fsPicker) || !sourcePicker?.activeSourceId?.startsWith('pub_')) return '';
+    return JSON.stringify([
+      sourcePicker.availableSources.map(h => [h.id, h.name, h.hasChinaNet]).sort(),
+      telemetryIdx?.list.map(h => [h.id, h.alias, h.hasChinaNet]).sort(),
+      resolvedBackbone?.nodes.map(n => [n.id, n.name]).sort(),
+      targets.flatMap(city => (city.clusterTargets ?? [city]).map(t => [t.id, t.targetHostId, t.name])).sort(),
+    ]);
+  }, [inlinePicker, fsPicker, sourcePicker, telemetryIdx, resolvedBackbone, targets]);
+  const previousDirectory = useRef('');
+  useLayoutEffect(() => {
+    if (previousDirectory.current && previousDirectory.current !== publicDirectory) {
+      setInlinePicker(null);
+      setFsPicker(null);
+    }
+    previousDirectory.current = publicDirectory;
+  }, [publicDirectory]);
 
   // 切换区域、全屏或按 ESC 时自动关闭固定选源浮窗（小地图联动切回 GLOBAL 时跳过本次清理以免误关刚展开的浮窗）
   useEffect(() => {
@@ -2703,9 +2729,9 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         const opt = matchSourceOption(sourcePicker.availableSources, n.id, n.name);
         const sid = opt?.id || null;
         const normName = (opt?.name || n.name).trim().toLowerCase();
-        if (sid && seenSourceIds.has(sid)) continue;
-        if (!sid && seenNames.has(normName)) continue;
-        if (sid) seenSourceIds.add(sid);
+        const rowId = sid || String(n.id || '').replace(/^peer:/, '').trim();
+        if (rowId ? seenSourceIds.has(rowId) : seenNames.has(normName)) continue;
+        if (rowId) seenSourceIds.add(rowId);
         seenNames.add(normName);
 
         const loss = Number(n.avg_loss_pct ?? 0);
@@ -2769,7 +2795,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
       if (telemetryIdx) {
         for (const hm of telemetryIdx.list) {
           const normName = String(hm.alias || '').trim().toLowerCase();
-          if ((hm.id && seenSourceIds.has(hm.id)) || (normName && seenNames.has(normName))) continue;
+          if (hm.id ? seenSourceIds.has(hm.id) : seenNames.has(normName)) continue;
           if (!sameCity(hm.iata, hm.lat, hm.lon)) continue;
           if (hm.id) seenSourceIds.add(hm.id);
           if (normName) seenNames.add(normName);
@@ -2799,7 +2825,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         for (const m of merged) {
           const opt = matchSourceOption(
             sourcePicker.availableSources,
-            m.primary.targetHostId,
+            m.primary.targetHostId || (m.primary.id.startsWith('ptgt_') ? m.primary.id : undefined),
             m.name
           );
           const sid = opt?.id || null;
@@ -2828,7 +2854,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
               ? fmtRawCompactStackRtt(m.primary)
               : null;
           const fallback = !v4 && !v6 ? fmtRawCompactStackRtt(m.primary) : null;
-          const tel = lookupHostTelemetry(telemetryIdx, sid || m.primary.targetHostId, opt?.name || m.name);
+          const tel = lookupHostTelemetry(telemetryIdx, sid || m.primary.targetHostId || m.primary.id, opt?.name || m.name);
           rows.push({
             key: sid ? `src:${sid}` : targetLineKey,
             targetLineKey,
@@ -3052,6 +3078,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         matched.label || wantIata,
         {
           labelPosition: matched.labelPosition,
+          hasMTR: matched.hasMTR,
           compact: false,
           nodeSize: matched.size,
           isGateway: matched.gateway,
@@ -3340,6 +3367,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
                   onInspectSource={onInspectSource && (() => { setFsOpen(false); onInspectSource(); })}
                   targetByKey={targetByKey}
                   onSelectTarget={onSelectTarget && ((point) => { onSelectTarget(point); setFsOpen(false); })}
+                  onSelectTrace={onSelectTrace && ((point) => { onSelectTrace(point); setFsOpen(false); })}
+                  routeTargetId={routeTargetId}
                   onOpenChinaNet={handleFsOpenChinaNet}
                   onOpenHostDetail={handleFsOpenHostDetail}
                   onClose={closeFsPicker}

@@ -141,7 +141,7 @@ export function findMeasuredPeer(
   const entries = cities.flatMap(city => city.clusterTargets ?? [city]);
   const id = peer.id.replace(/^peer:/, '');
   const exact = entries.find(point => point.targetHostId === id || point.targetId === id || point.id === id);
-  if (exact) return exact;
+  if (exact || id.startsWith('pub_')) return exact;
   const aliases = entries.filter(point => !point.targetHostId && stripIPFamilyLabel(point.name) === peer.name &&
     (point.iata && peer.iata ? point.iata === peer.iata :
       Math.abs(point.lat - peer.lat) < 0.25 && Math.abs(point.lon - peer.lon) < 0.25));

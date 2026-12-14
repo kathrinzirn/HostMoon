@@ -192,7 +192,7 @@ func (s *Service) writePublicNetworkFingerprint(h hash.Hash, pl *publicRefreshPr
 		if pubCfg.ShowGlobalTraces && pubCfg.ShowMeshInPublic && len(pubCfg.PublicGlobalSourceHostIDs) > 0 {
 			if cfg, err := s.Meta.GetGlobalTraceConfig(); err == nil {
 				pl.globalTraces = cfg
-				_, _ = fmt.Fprintf(h, "global-traces:%d;", cfg.Revision)
+				_, _ = fmt.Fprintf(h, "global-traces:%d,%d;", cfg.Revision, s.Meta.GlobalTraceGen())
 			}
 		}
 		hostMap := make(map[string]model.Host, len(pl.hosts))

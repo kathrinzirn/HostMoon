@@ -637,11 +637,17 @@ export interface PlaceGlobeFloatingBoxOptions {
 
 export interface EstimateNodeAvoidRectOptions {
   labelPosition?: 'right' | 'top' | 'bottom' | 'left';
+  hasMTR?: boolean;
   compact?: boolean;
   nodeSize?: number;
   isGateway?: boolean;
   cx?: number;
   globeR?: number;
+}
+
+/** 包含地名与 MTR 标签之间的间距，首帧避让和 Canvas 命中区共用。 */
+export function globeMTRLabelWidth(compact: boolean): number {
+  return compact ? 24 : 27;
 }
 
 /** 合并节点圆点（含外围高亮环余量）与标签胶囊矩形 */
@@ -691,7 +697,7 @@ export function estimateNodeAvoidRect(
     textW += text.charCodeAt(i) <= 0x7f ? fontSize * 0.66 : fontSize * 1.05;
   }
   const padX = isGateway ? 6 : compact ? 4 : 5;
-  const labelW = textW + padX * 2;
+  const labelW = textW + padX * 2 + (opts?.hasMTR ? globeMTRLabelWidth(compact) : 0);
   const labelH = isGateway ? 18 : compact ? 15 : 17;
   const r = nodeSize + (isGateway ? 8 : 5);
   const pref =

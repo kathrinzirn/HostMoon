@@ -98,7 +98,8 @@ type MetaStore struct {
 	onSSHRevokeQueued func([]model.DirectSSHRevokeOutbox)
 	taskPolicy        taskPolicySQL
 	// hm:if network
-	traceGen atomic.Uint64 // 路由记录或 IP Geo 人工标定变更代次，供上层途经点缓存自动失效
+	traceGen       atomic.Uint64 // 路由记录或 IP Geo 人工标定变更代次，供上层途经点缓存自动失效
+	globalTraceGen atomic.Uint64 // 全球双向历史独立变更代次，不影响四网途经点缓存
 	// hm:end
 
 	// 热路径只读元数据内存缓存（写路径同步失效，返回拷贝防调用方篡改）

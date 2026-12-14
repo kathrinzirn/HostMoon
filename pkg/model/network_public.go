@@ -42,6 +42,8 @@ type PublicRegionStatDTO struct {
 // PublicNetPointDTO 为游客网络拓扑/排行单点视图（彻底隐藏 target_host_id、relay_host_id 与真实地址）。
 type PublicNetPointDTO struct {
 	PublicTargetID string            `json:"public_target_id"`
+	PeerPublicID   string            `json:"peer_public_id,omitempty"` // 已发布的直连对端，与观测源使用同一公开 ID
+	TraceTargets   map[string]string `json:"trace_targets,omitempty"`  // 该对端仍有公开历史的地址族 → public_target_id
 	TraceEnabled   bool              `json:"trace_enabled"`
 	TargetName     string            `json:"target_name"`
 	Category       string            `json:"category,omitempty"`

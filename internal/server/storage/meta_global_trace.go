@@ -146,6 +146,11 @@ func (s *MetaStore) DueGlobalTraces(now time.Time) ([]model.GlobalTraceLink, err
 	return links, rows.Err()
 }
 
+// GlobalTraceGen 供游客快照判断全球路由历史是否有新增或清理。
+func (s *MetaStore) GlobalTraceGen() uint64 {
+	return s.globalTraceGen.Load()
+}
+
 // InsertGlobalTrace 一轮一次写入，避免把不同采集时间的去回程拼在一起。
 func (s *MetaStore) InsertGlobalTrace(link model.GlobalTraceLink, round model.GlobalTraceRound) error {
 	if round.CollectedAt.IsZero() {
@@ -157,6 +162,9 @@ func (s *MetaStore) InsertGlobalTrace(link model.GlobalTraceLink, round model.Gl
 	}
 	_, err = s.db.Exec(`INSERT INTO global_trace_history(a,b,family,collected_ms,round_json) VALUES(?,?,?,?,?)`,
 		link.A, link.B, link.Family, round.CollectedAt.UnixMilli(), string(data))
+	if err == nil {
+		s.globalTraceGen.Add(1)
+	}
 	return err
 }
 
@@ -227,6 +235,12 @@ func (s *MetaStore) ListGlobalTraces(sourceID, peerID, family string, limit int)
 }
 
 func (s *MetaStore) PurgeGlobalTracesBefore(cutoff time.Time) error {
-	_, err := s.db.Exec(`DELETE FROM global_trace_history WHERE collected_ms < ?`, cutoff.UnixMilli())
-	return err
+	res, err := s.db.Exec(`DELETE FROM global_trace_history WHERE collected_ms < ?`, cutoff.UnixMilli())
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		s.globalTraceGen.Add(1)
+	}
+	return nil
 }

@@ -611,6 +611,10 @@ func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publ
 			}
 		}
 
+		var globalTraceTargets map[string]map[string]string
+		if allowGlobal && pubCfg.ShowGlobalTraces && pubCfg.ShowMeshInPublic && len(targetRanking) > 0 {
+			globalTraceTargets = s.publicGlobalTraceTargets(srcID, allowedTargets, hostMap, globalTraces)
+		}
 		mapPoint := func(pt NetworkTargetRank) (model.PublicNetPointDTO, bool) {
 			tgt, allowed := allowedTargets[pt.TargetID]
 			if !allowed {
@@ -622,23 +626,30 @@ func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publ
 				cat = "mesh"
 			}
 			ptPubID := publicTargetID(pt.TargetID, string(pt.RouteMode), pt.RelayHostID)
-			var name string
+			var name, peerPublicID string
+			var traceTargets map[string]string
 			traceEnabled := false
 			if pt.TargetHost != "" {
 				th, ok := hostMap[pt.TargetHost]
 				if !ok || !isPublicMeshPeerAllowed(th, pubCfg, globalSrcSet) {
 					return model.PublicNetPointDTO{}, false
 				}
-				name = safePublicHostAlias(th, publicHostID(th.ID))
-				if peer, family, selected := publicGlobalTracePeer(tgt, srcID, hostMap, globalTraces); selected {
-					traceEnabled = peer == pt.TargetHost && family == normFamilyOrV4(pt.Family) && pt.Protocol == tgt.Protocol &&
-						pt.RouteMode == tgt.RouteMode && pt.RelayHostID == ""
+				pubID := publicHostID(th.ID)
+				name = safePublicHostAlias(th, pubID)
+				if peer, link, ok := publicGlobalPeerLink(tgt, srcID, hostMap); ok && peer == pt.TargetHost &&
+					(pt.RouteMode == "" || pt.RouteMode == model.RouteDirect) && pt.RelayHostID == "" {
+					peerPublicID = pubID
+					traceTargets = globalTraceTargets[peer]
+					traceEnabled = link.Family == normFamilyOrV4(pt.Family) && pt.Protocol == tgt.Protocol &&
+						pt.RouteMode == tgt.RouteMode && globalTraces.Contains(link)
 				}
 			} else {
 				name = publicProbeTargetName(tgt)
 			}
 			return model.PublicNetPointDTO{
 				PublicTargetID: ptPubID,
+				PeerPublicID:   peerPublicID,
+				TraceTargets:   traceTargets,
 				TraceEnabled:   traceEnabled,
 				TargetName:     name,
 				Category:       cat,
@@ -744,7 +755,9 @@ func (s *Service) projectPublicNetwork(proj *model.PublicProjectionV1, idx *publ
 		for _, item := range pubNet.TargetRanking {
 			if item.City != "" {
 				if best, ok := pubCityBest[item.City]; ok && best.PublicTargetID == item.PublicTargetID {
-					// CityRanking 省略与 TargetRanking 重复的 Live / Health 大对象，显著瘦身 JSON 载荷
+					// 对端标识和路由入口只随目标排行发布，城市排行也省略重复的 Live / Health。
+					best.PeerPublicID = ""
+					best.TraceTargets = nil
 					best.Live = nil
 					best.Health = nil
 					pubNet.CityRanking = append(pubNet.CityRanking, best)

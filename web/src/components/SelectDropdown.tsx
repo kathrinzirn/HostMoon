@@ -20,6 +20,8 @@ function loadPopover() {
 export interface SelectOption {
   value: string;
   label: string;
+  /** 与选项名称同一行的状态标签，副标题可独立显示测量数据。 */
+  badge?: string;
   sublabel?: string;
   group?: string;
   disabled?: boolean;
@@ -99,6 +101,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     return options.filter(
       (o) =>
         o.label.toLowerCase().includes(q) ||
+        o.badge?.toLowerCase().includes(q) ||
         (o.sublabel && o.sublabel.toLowerCase().includes(q)) ||
         (o.group && o.group.toLowerCase().includes(q)) ||
         o.value.toLowerCase().includes(q)
@@ -329,7 +332,10 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm truncate">{opt.label}</div>
+                          <div className="flex min-w-0 items-center gap-1.5 text-sm">
+                            <span className="truncate">{opt.label}</span>
+                            {opt.badge && <span className="hm-option-badge">{opt.badge}</span>}
+                          </div>
                           {opt.sublabel && (
                             <div className="text-xs text-[var(--hm-muted)] truncate font-mono mt-0.5">
                               {opt.sublabel}
@@ -486,7 +492,10 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                             }`}
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="truncate leading-snug text-xs">{opt.label}</div>
+                              <div className="flex min-w-0 items-center gap-1.5 text-xs leading-snug">
+                                <span className="truncate">{opt.label}</span>
+                                {opt.badge && <span className="hm-option-badge">{opt.badge}</span>}
+                              </div>
                               {opt.sublabel && (
                                 <div className="text-[10.5px] opacity-60 truncate font-mono leading-tight mt-0.5">
                                   {opt.sublabel}

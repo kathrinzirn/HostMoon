@@ -1,5 +1,5 @@
 import { buildPublicGlobalTargetKey } from '../utils/networkLabels';
-import { makePublicPinKey } from '../utils/networkPublicTraces';
+import { makePublicPinKey, publicRouteKey } from '../utils/networkPublicTraces';
 import { PublicTraceButton } from './network/PublicTraceButton';
 import { useNetworkSeries, type PublicSeriesTarget } from '../hooks/useNetworkSeries';
 import { sampleLiveLatencyDots } from '../utils/latencyScatter';
@@ -43,6 +43,8 @@ export type PublicGlobalMetricStat = 'p50' | 'p95' | 'max';
 
 export interface PublicGlobalTargetItem {
   public_target_id?: string;
+  peer_public_id?: string;
+  trace_targets?: Partial<Record<'ipv4' | 'ipv6', string>>;
   trace_enabled?: boolean;
   target_id?: string;
   target_name: string;
@@ -67,6 +69,8 @@ export interface PublicGlobalTargetItem {
 }
 
 export interface PublicGlobalTLSChartProps {
+  familyFilter: 'ipv4' | 'ipv6';
+  setFamilyFilter: (family: 'ipv4' | 'ipv6') => void;
   sourcePublicId: string;
   sourceLabel: string;
   targets: PublicGlobalTargetItem[];
@@ -201,6 +205,7 @@ function formatRttCompact(ms: number): string {
 }
 
 const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
+  familyFilter, setFamilyFilter,
   sourcePublicId,
   sourceLabel,
   targets,
@@ -218,7 +223,6 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
   const [customWindow, setCustomWindow] = useState<{ fromMs: number; toMs: number } | null>(null);
   const [viewMode, setViewMode] = useState<'overlay' | 'cards'>('overlay');
   const [drawMode, setDrawMode] = useState<'line' | 'scatter'>('line');
-  const [familyFilter, setFamilyFilter] = useState<'ipv4' | 'ipv6'>('ipv4');
   const [peakClip, setPeakClip] = useState<number>(0);
   const deferredPeakClip = useDeferredValue(peakClip);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
@@ -338,11 +342,11 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
     setSoloKey(null);
     setHiddenKeys(new Set());
     if (focusFamilyInfo.v6 && !focusFamilyInfo.v4) {
-      setFamilyFilter((prev) => (prev === 'ipv6' ? prev : 'ipv6'));
+      setFamilyFilter('ipv6');
     } else if (focusFamilyInfo.v4 && !focusFamilyInfo.v6) {
-      setFamilyFilter((prev) => (prev === 'ipv4' ? prev : 'ipv4'));
+      setFamilyFilter('ipv4');
     }
-  }, [focusSignature, focusKeySet, focusFamilyInfo.v4, focusFamilyInfo.v6]);
+  }, [focusSignature, focusKeySet, focusFamilyInfo.v4, focusFamilyInfo.v6, setFamilyFilter]);
 
   const isDualStack = hasV4 && hasV6;
   const activeFamily: 'ipv4' | 'ipv6' = isDualStack
@@ -357,7 +361,7 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
     } else if (hasV4 && !hasV6 && familyFilter !== 'ipv4') {
       setFamilyFilter('ipv4');
     }
-  }, [hasV4, hasV6, familyFilter]);
+  }, [hasV4, hasV6, familyFilter, setFamilyFilter]);
 
   // 稳定颜色映射（按目标名称稳定分配，切 IPv4/IPv6 或 15s 刷新延迟排行微调时同节点保持同色）
   const colorByKey = useMemo(() => {
@@ -471,7 +475,7 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
     const pool = isFilteredByUser ? activeTargets : isDualStack ? targets.filter(t => t.family === activeFamily) : targets;
     const seen = new Set<string>();
     return pool.flatMap(target => {
-      if (!target.public_target_id || target.trace_enabled !== true) return [];
+      if (!target.public_target_id || target.peer_public_id || target.trace_enabled !== true) return [];
       const key = makePublicPinKey(sourcePublicId, buildPublicGlobalTargetKey(target));
       if (seen.has(key)) return [];
       seen.add(key);
@@ -1192,7 +1196,15 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
               size="xs"
               mono
               value={activeFamily}
-              onChange={(v) => setFamilyFilter(v as 'ipv4' | 'ipv6')}
+              aria-label="公开延迟地址族"
+              onChange={v => {
+                if (v === activeFamily) return;
+                setSoloKey(null);
+                onHighlightTargetId?.(null);
+                dispatchSeriesHover(null);
+                if (focusKeySet && !(v === 'ipv4' ? focusFamilyInfo.v4 : focusFamilyInfo.v6)) onClearFocus();
+                setFamilyFilter(v as 'ipv4' | 'ipv6');
+              }}
               options={[
                 { value: 'ipv4', label: 'IPv4' },
                 { value: 'ipv6', label: 'IPv6' },
@@ -1401,6 +1413,10 @@ const PublicGlobalTLSChartInner: React.FC<PublicGlobalTLSChartProps> = ({
                 <span className={`font-medium truncate max-w-[185px] sm:max-w-[220px] ${isVisible ? '' : 'line-through decoration-current/40'}`}>
                   {t.target_name}
                 </span>
+                {t.peer_public_id && (traceActions.has(publicRouteKey(sourcePublicId, t.peer_public_id, 'ipv4')) ||
+                  traceActions.has(publicRouteKey(sourcePublicId, t.peer_public_id, 'ipv6'))) && (
+                  <span className="hm-mtr-tag">MTR</span>
+                )}
                 {hMeta && (
                   <span
                     className={`size-1.5 rounded-full shrink-0 ${hMeta.dotClass}`}

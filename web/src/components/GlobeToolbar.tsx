@@ -41,6 +41,7 @@ export function GlobalMapToolbar({ region, onRegionChange, picker, children, obs
   picker: WorldGeoSourcePickerConfig;
   children?: ReactNode;
   observation?: {
+    visitor?: boolean;
     topology: 'backbone' | 'source';
     onChange: (mode: 'backbone' | 'source') => void;
     endpoints?: ReactNode;
@@ -59,7 +60,7 @@ export function GlobalMapToolbar({ region, onRegionChange, picker, children, obs
   if (!observation) return <GlobeToolbar source={<GlobalSourceDock picker={picker} />} options={children} navigation={navigation} />;
   return (
     <div className="hm-globe-toolbar @container/globe-tools min-w-0 text-xs">
-      <div className="hm-globe-strip hm-observation-tools pointer-events-auto">
+      <div className="hm-globe-strip hm-observation-tools pointer-events-auto" data-visitor={observation.visitor || undefined}>
         <SegmentedControl size="xs" aria-label="地图视图" value={observation.topology}
           onChange={next => { if (next !== observation.topology) observation.onChange(next); }}
           options={[
@@ -68,7 +69,7 @@ export function GlobalMapToolbar({ region, onRegionChange, picker, children, obs
           ]} />
         {observation.endpoints}
         <div className="hm-globe-navigation">{navigation}</div>
-        <div className="hm-globe-control-actions flex items-center gap-2">
+        <div className="hm-globe-control-actions flex flex-wrap items-center gap-2">
           {children}
           <GlobeWindowButton />
         </div>

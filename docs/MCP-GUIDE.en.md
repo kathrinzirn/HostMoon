@@ -67,7 +67,7 @@ For tools with multiple actions, set `action` to the operation you want. For a s
 | `network_trace_manage` | Operator | `run`. Global Operators can also use `upsert_geo_override` and `delete_geo_override`. |
 | `network_trace_manage` | Global Admin | `set_settings`, `test_v4_token`, `get_global_settings`, `set_global_settings` |
 | `system_settings_manage` | Read-only | `get_network_probe_settings`. Global Admins can also use `set_network_probe_settings`. |
-| `public_portal_query` | Read-only | `network`, `network_series`, `network_traces`. For batch queries, pass up to 48 entries in `items`. |
+| `public_portal_query` | Read-only | `network`, `network_series`, `network_traces`. In the target rankings from `overview` or `network`, group peers by `peer_public_id`. Each entry in `trace_targets` maps a published family with records to its `public_target_id` for history queries. For batch queries, pass up to 48 entries in `items`. |
 
 When adding or editing an external target with `upsert`, specify `target.target_addr`. TCP and TLS also require `target.target_port` (1–65535). ICMP needs no port.
 

@@ -14,6 +14,7 @@ import {
   estimateNodeAvoidRect,
   calcGlobeBaseRadius,
   fitObservationRoute,
+  globeMTRLabelWidth,
   greatCircleAngle,
   isOccludedByGlobe,
   lonLatToVec3,
@@ -95,6 +96,8 @@ export interface GlobeNodeItem {
   lon: number;
   lat: number;
   label?: string;
+  /** 城市有 MTR 记录时，在 IATA 旁显示独立标签。 */
+  hasMTR?: boolean;
   labelPosition?: 'right' | 'top' | 'bottom' | 'left';
   /** 标签视觉样式：'source' 紫色胶囊、'gateway' 重点入境口岸实底胶囊、'waypoint' 轻量途经点胶囊、'default' 标准城市胶囊 */
   labelTone?: 'source' | 'gateway' | 'waypoint' | 'default';
@@ -116,6 +119,10 @@ export interface GlobeNodeItem {
   priority?: number;
   tooltipHtml?: string;
   data?: unknown;
+}
+
+function showsMTRBadge(node: GlobeNodeItem): boolean {
+  return Boolean(node.hasMTR && (node.labelTone === 'default' || (!node.labelTone && !node.pulse)));
 }
 
 export interface GlobeSelectAnchorRect {
@@ -1073,6 +1080,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
       }
       const avoidRect = estimateNodeAvoidRect(sx, sy, node.label, {
         labelPosition: node.labelPosition,
+        hasMTR: showsMTRBadge(node),
         compact,
         nodeSize: node.size,
         isGateway: node.gateway,
@@ -1876,9 +1884,9 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
     lastTourCardTransformRef.current = '';
     lastTourCardOriginRef.current = '';
 
-    // 预分配 4 个标签候选槽位（零每帧 candidates 对象数组分配）
-    const candBx = new Float64Array(4);
-    const candBy = new Float64Array(4);
+    // 常规四向位置，较宽的 IATA + MTR 组合还可尝试四个对角位置和悬停前的位置。
+    const candBx = new Float64Array(9);
+    const candBy = new Float64Array(9);
     const candPos: Array<'right' | 'left' | 'top' | 'bottom'> = ['right', 'top', 'bottom', 'left'];
     // 记录静态缓存中哪些可见弧需要动态层补画主线（保持含呼吸热晕弧的严格 Z-order）
     const dynamicMainLineSet = new Set<PreparedArc>();
@@ -3156,12 +3164,16 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
 
         const placedBoxes = placedBoxesBufRef.current;
         const nodeLabelRects = nodeLabelRectsRef.current;
+        const hoveredRect = nodeLabelRects.get(curHoverId);
         nodeLabelRects.clear();
         let placedLen = 0;
         const fontSize = compact ? 9.5 : 10.5;
         const fontRegular = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
         const fontGateway = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
         const fontWaypoint = `600 ${Math.max(8.5, fontSize - 1)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        const fontMTR = `700 ${compact ? 8.5 : 9}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+        const mtrGap = compact ? 2 : 3;
+        const mtrWidth = globeMTRLabelWidth(compact);
         let curFont = fontRegular;
         tctx.font = curFont;
         tctx.textBaseline = 'middle';
@@ -3199,7 +3211,9 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
             twCache.set(twKey, textW);
           }
           const padX = isWaypointTag ? 4 : isGatewayTag ? 6 : compact ? 4 : 5;
-          const boxW = textW + padX * 2;
+          const hasMTR = showsMTRBadge(pn.item);
+          const labelW = textW + padX * 2;
+          const boxW = labelW + (hasMTR ? mtrWidth : 0);
           const boxH = isWaypointTag ? 15 : isGatewayTag ? 18 : compact ? 15 : 17;
           const r = (pn.item.size ?? 5) + (pn.item.gateway ? 8 : 5);
 
@@ -3226,6 +3240,22 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
               candBy[ci] = pn.sy + r;
             }
           }
+          if (hasMTR) {
+            const offset = r * 0.75;
+            candBx[cn] = candBx[cn + 1] = pn.sx + offset;
+            candBx[cn + 2] = candBx[cn + 3] = pn.sx - offset - boxW;
+            candBy[cn] = candBy[cn + 2] = pn.sy - offset - boxH;
+            candBy[cn + 1] = candBy[cn + 3] = pn.sy + offset;
+            cn += 4;
+            // 悬停会提高绘制优先级。先尝试原位置，避免标签突然跳离指针导致点击落空。
+            if (pn.isHov && hoveredRect && Math.abs(hoveredRect.right - hoveredRect.left - boxW) < 0.5) {
+              candBx[cn] = candBx[0];
+              candBy[cn] = candBy[0];
+              cn++;
+              candBx[0] = pn.sx + hoveredRect.left - hoveredRect.sx;
+              candBy[0] = pn.sy + hoveredRect.top - hoveredRect.sy;
+            }
+          }
 
           let chosenBx = 0;
           let chosenBy = 0;
@@ -3243,6 +3273,19 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
               if (!(bx + boxW + 2 < b.x1 || bx - 2 > b.x2 || by + boxH + 1 < b.y1 || by - 1 > b.y2)) {
                 overlaps = true;
                 break;
+              }
+            }
+            if (hasMTR && !overlaps) {
+              // 组合标签有独立点击热区，优先避开邻近节点的圆点。
+              for (let ni = 0; ni < pNodes.length; ni++) {
+                const other = pNodes[ni];
+                if (other === pn) continue;
+                const clearance = other.baseRadius + 2;
+                if (other.sx + clearance >= bx && other.sx - clearance <= bx + boxW &&
+                    other.sy + clearance >= by && other.sy - clearance <= by + boxH) {
+                  overlaps = true;
+                  break;
+                }
               }
             }
             if (!overlaps) {
@@ -3285,7 +3328,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
 
           const fade = pn.rz < 0.14 ? Math.max(0.35, (pn.rz - 0.04) / 0.1) : 1;
           tctx.globalAlpha = fade;
-          drawRoundedRect(tctx, chosenBx, chosenBy, boxW, boxH, 4);
+          drawRoundedRect(tctx, chosenBx, chosenBy, labelW, boxH, 4);
           if (isSrc) {
             tctx.fillStyle = light ? '#7c3aed' : '#8b5cf6';
             tctx.fill();
@@ -3334,6 +3377,18 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
             tctx.fillStyle = light ? '#0E2139' : '#EFF4FC';
           }
           tctx.fillText(text, chosenBx + padX, chosenBy + boxH * 0.5 + 0.5);
+          if (hasMTR) {
+            const badgeX = chosenBx + labelW + mtrGap;
+            const badgeW = mtrWidth - mtrGap;
+            drawRoundedRect(tctx, badgeX, chosenBy + 1.5, badgeW, boxH - 3, 3.5);
+            tctx.fillStyle = light ? '#176994' : '#91d4fa';
+            tctx.fill();
+            tctx.fillStyle = light ? '#ffffff' : '#0d2b42';
+            tctx.font = curFont = fontMTR;
+            tctx.textAlign = 'center';
+            tctx.fillText('MTR', badgeX + badgeW * 0.5, chosenBy + boxH * 0.5 + 0.5, badgeW - 4);
+            tctx.textAlign = 'start';
+          }
         }
         if (curDash !== EMPTY_DASH) {
           tctx.setLineDash(EMPTY_DASH);
@@ -3551,6 +3606,12 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
       let bestNode: HitNode | null = null;
       let bestDistSq = Infinity;
       for (const hn of hitNodesRef.current) {
+        if (showsMTRBadge(hn.item)) {
+          const rect = nodeLabelRectsRef.current.get(hn.item.id);
+          if (rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+            return { node: hn.item, nodeSx: hn.sx, nodeSy: hn.sy };
+          }
+        }
         const dSq = (x - hn.sx) * (x - hn.sx) + (y - hn.sy) * (y - hn.sy);
         if (dSq <= hn.radius * hn.radius && (dSq < bestDistSq || (bestNode && hn.rz > bestNode.rz && dSq < 64))) {
           bestNode = hn;

@@ -67,7 +67,7 @@
 | `network_trace_manage` | 运维 | `run`。全局运维可用 `upsert_geo_override`、`delete_geo_override` |
 | `network_trace_manage` | 全局管理 | `set_settings`、`test_v4_token`、`get_global_settings`、`set_global_settings` |
 | `system_settings_manage` | 只读 | `get_network_probe_settings`。全局管理可用 `set_network_probe_settings` |
-| `public_portal_query` | 只读 | `network`、`network_series`、`network_traces`。批量查询传 `items`，最多 48 条 |
+| `public_portal_query` | 只读 | `network`、`network_series`、`network_traces`。在 `overview` 或 `network` 的目标排行中，按 `peer_public_id` 合并同一对端。`trace_targets` 以地址族为键，值为可读取历史的 `public_target_id`。批量查询传 `items`，最多 48 条 |
 
 手工添加或修改外部目标时，用 `upsert` 填写 `target.target_addr`。TCP 和 TLS 还须填写 `target.target_port`（1–65535），ICMP 无需端口。
 

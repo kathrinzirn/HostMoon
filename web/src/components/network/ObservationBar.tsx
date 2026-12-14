@@ -10,7 +10,8 @@ import { recordedFamilies, type ObservationLine, type TraceFamilyIndex } from '.
 import { SelectDropdown } from '../SelectDropdown';
 import type { WorldGeoSourcePickerConfig } from '../WorldGeoMap';
 
-interface Target extends ObservationLine {
+interface Target extends Omit<ObservationLine, 'target_id'> {
+  peer_public_id?: string;
   p50_ms?: number;
   mean_ms?: number;
   status?: string;
@@ -34,9 +35,8 @@ interface Props {
   showingTrace: boolean;
 }
 
-function targetHint(lines: Target[], history: GlobalTraceFamily[]) {
+function targetHint(lines: Target[]) {
   const parts: string[] = [];
-  if (history.length) parts.push('MTR ' + history.map(f => f === 'ipv4' ? 'v4' : 'v6').join('/'));
   for (const family of ['ipv4', 'ipv6']) {
     const stack = lines.filter(t => (t.family || 'ipv4') === family);
     if (!stack.length) continue;
@@ -78,17 +78,20 @@ export function ObservationBar({ picker, targets, targetKey, history, loading, f
   const source = sources.find(s => s.value === activeSourceId);
   const choices = useMemo(() => Array.from(targets, ([value, lines]) => {
     const first = lines[0];
-    const families = recordedFamilies(history, first.target_host_id);
+    const host = first.peer_public_id || first.target_host_id;
+    const families = recordedFamilies(history, host);
     return {
-      value, label: stripIPFamilyLabel(first.target_name || first.target_id), host: first.target_host_id,
-      group: first.city || first.iata || '其他', sublabel: targetHint(lines, families), families,
+      value, label: stripIPFamilyLabel(first.target_name || '目标节点'), host,
+      group: first.city || first.iata || '其他', sublabel: targetHint(lines),
+      badge: families.length ? 'MTR' : undefined, families,
     };
   }).sort((a, b) => a.group.localeCompare(b.group, 'zh-CN') || a.label.localeCompare(b.label, 'zh-CN')), [targets, history]);
   const target = choices.find(t => t.value === targetKey);
   const reverse = target?.host && sources.some(s => s.value === target.host) ? target.host : undefined;
-  const recorded = choices.flatMap(t => t.families.map(family => ({
-    value: JSON.stringify([t.value, family]), key: t.value, family, label: t.label, sublabel: formatFamilyLabel(family),
-  })));
+  const recorded = choices.filter(t => t.families.length > 0).map(t => ({
+    value: t.value, label: t.label, group: t.group,
+    family: t.families.find(f => f === traceFamily) ?? t.families[0],
+  }));
   const shortcut = target?.families.find(f => f === traceFamily) ?? target?.families[0];
   const placeholder = loading ? '加载中…' : failed ? '加载失败' : choices.length ? '选择目标' : '暂无目标';
   const srcTitle = source ? '切换观测源 · ' + source.label : '选择观测源';
@@ -112,18 +115,18 @@ export function ObservationBar({ picker, targets, targetKey, history, loading, f
         value={targetKey || ''} disabled={!choices.length || loading} options={choices} onChange={onPick} />
       {target && shortcut && !showingTrace ? (
         <button type="button" className="hm-trace-shortcut" onClick={() => onTrace(target.value, shortcut)}
-          title={'查看双向路由历史 · ' + target.families.map(formatFamilyLabel).join(' / ')}
+          title="查看双向路由历史"
           aria-label="查看当前链路的 MTR 历史">
           <Route size={14} />MTR
         </button>
       ) : (!targetKey || shortcut) && recorded.length > 0 ? (
         <SelectDropdown title="有记录的双向路由" aria-label="按 MTR 历史选择链路" sheetTitle="有记录的双向路由"
           triggerLabel={<><Route size={14} />MTR</>} align="right"
-          value={showingTrace && targetKey ? JSON.stringify([targetKey, traceFamily]) : ''} options={recorded}
+          value={showingTrace && targetKey ? targetKey : ''} options={recorded}
           className="hm-trace-menu" menuClassName="!min-w-[min(270px,calc(100vw-24px))]"
           onChange={value => {
             const item = recorded.find(t => t.value === value);
-            if (item) onTrace(item.key, item.family);
+            if (item) onTrace(item.value, item.family);
           }} />
       ) : null}
     </div>

@@ -303,3 +303,65 @@ button.hm-swap-endpoints:hover, .hm-trace-shortcut:hover, .hm-trace-menu > butto
   .hm-observation-tools .hm-globe-control-actions > button svg { display: none; }
   .hm-observation-tools .hm-globe-control-actions > label { gap: 4px; }
 }
+
+/* 与地球标签同色。记录属于主机对，独立于下方的各族延迟值。 */
+.hm-mtr-tag, .hm-option-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #176994;
+  color: #fff;
+  font: 700 10px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+.dark :is(.hm-mtr-tag, .hm-option-badge) {
+  background: #91d4fa;
+  color: #0d2b42;
+}
+button.hm-mtr-tag {
+  min-height: 24px;
+  padding-inline: 9px;
+  cursor: pointer;
+}
+button.hm-mtr-tag:hover, button.hm-mtr-tag:focus-visible {
+  outline: 2px solid var(--hm-focus);
+  outline-offset: 1px;
+}
+
+/* 游客端保留趋势和列表切换。窄屏上把大区与四网开关排在第二行。 */
+@container globe-tools (max-width: 710px) {
+  .hm-observation-tools[data-visitor] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+  .hm-observation-tools[data-visitor] .hm-globe-control-actions { display: contents; }
+  .hm-observation-tools[data-visitor] > [role="radiogroup"] { grid-area: 1 / 1; }
+  .hm-observation-tools[data-visitor] .hm-public-trend { grid-area: 1 / 2; justify-self: end; }
+  .hm-observation-tools[data-visitor] .hm-globe-control-actions > [role="radiogroup"] { grid-area: 1 / 3; }
+  .hm-observation-tools[data-visitor] .hm-globe-control-actions > button:last-child { grid-area: 1 / 4; }
+  .hm-observation-tools[data-visitor] .hm-globe-control-actions > label { grid-area: 2 / 3 / 3 / -1; justify-self: end; }
+  .hm-observation-tools[data-visitor] .hm-globe-navigation {
+    grid-area: 2 / 1 / 3 / -1;
+    margin: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .hm-observation-tools[data-visitor]:has(.hm-globe-control-actions > label) .hm-globe-navigation { grid-column-end: 3; }
+  .hm-observation-tools[data-visitor] .hm-observation-bar { grid-area: 3 / 1 / 4 / -1; }
+}
+@container globe-tools (max-width: 318px) {
+  .hm-observation-tools[data-visitor] { gap: 4px; }
+  .hm-observation-tools[data-visitor] .hm-public-trend { padding-inline: 6px; justify-self: center; }
+  .hm-observation-tools[data-visitor] .hm-public-trend span { display: none; }
+  .hm-observation-tools[data-visitor] .hm-globe-control-actions .hm-public-trend svg { display: block; }
+  .hm-observation-tools[data-visitor] .hm-globe-control-actions > label { grid-column-start: 2; }
+  .hm-observation-tools[data-visitor]:has(.hm-globe-control-actions > label) .hm-globe-navigation { max-width: calc(100cqi - 148px); }
+}
+@container globe-tools (max-width: 315px) {
+  .hm-observation-tools[data-visitor] .hm-globe-navigation .hm-seg-option { padding-inline: 2.5px; }
+}

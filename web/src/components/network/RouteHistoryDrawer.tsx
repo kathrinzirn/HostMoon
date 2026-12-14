@@ -29,6 +29,8 @@ interface PublicRouteProps extends Props {
   publicTargetId: string;
   onClose: () => void;
   onUnavailable?: () => void;
+  families?: GlobalTraceFamily[];
+  onFamilyChange?: (family: GlobalTraceFamily) => void;
 }
 
 type GlobalRouteProps = Props & TraceLink & {
@@ -288,7 +290,15 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
       title={<span className="flex items-center gap-2"><Route className="size-4 text-hm-accent" />{both ? '双向路由追踪' : '逐跳路由'}</span>}
       subtitle={`${sourceName} ${both ? '↔' : '→'} ${targetName} · ${recordedMethod} · ${formatFamilyLabel(family)}`}
       bodyClassName="space-y-3 text-xs text-[var(--hm-text)]" headerActions={refreshButton}>
-      <div className="flex flex-wrap items-center justify-between gap-2">{picker}{directionPicker}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {picker}
+        {props.onFamilyChange && props.families && props.families.length > 1 && (
+          <SegmentedControl size="xs" mono aria-label="公开路由地址族" value={family}
+            onChange={props.onFamilyChange}
+            options={props.families.map(f => ({ value: f, label: formatFamilyLabel(f) }))} />
+        )}
+        {directionPicker}
+      </div>
       {content}
     </Sheet>
   );

@@ -3,7 +3,6 @@ package domain
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -2381,58 +2380,7 @@ var (
 	}()
 	scopeOrder     = map[string]int{"source": 0, "route": 1, "isp": 2, "region": 3, "target": 4}
 	routeTierOrder = map[string]int{"premium": 4, "direct": 3, "transit": 2, "normal": 1}
-
-	reSensitiveIPv4   = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
-	reSensitiveIPv6   = regexp.MustCompile(`(?i)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}`)
-	reSensitiveHostID = regexp.MustCompile(`\bhost_[0-9a-fA-F]{8,}\b`)
 )
-
-// sanitizePublicLabel 兜底拦截任何意外混入 IPv4/IPv6 或内部 host_id 的游客端文本。
-func sanitizePublicLabel(label, fallback string) string {
-	s := strings.TrimSpace(label)
-	if s == "" || containsSensitiveIdentifier(s) {
-		fb := strings.TrimSpace(fallback)
-		if fb != "" && !containsSensitiveIdentifier(fb) {
-			return fb
-		}
-		return "Node"
-	}
-	return s
-}
-
-func containsSensitiveIdentifier(s string) bool {
-	if reSensitiveHostID.MatchString(s) || reSensitiveIPv4.MatchString(s) {
-		return true
-	}
-	// IPv6 检测排除纯冒号端口或时间（如 14:42:46）
-	if strings.Count(s, ":") >= 2 {
-		for _, m := range reSensitiveIPv6.FindAllString(s, -1) {
-			if len(m) < 4 {
-				continue
-			}
-			// 排除 HH:MM:SS（恰 2 个冒号且全为 2 位十进制数字）
-			parts := strings.Split(m, ":")
-			if len(parts) == 3 && len(parts[0]) == 2 && len(parts[1]) == 2 && len(parts[2]) == 2 {
-				allDec := true
-				for _, p := range parts {
-					for _, ch := range p {
-						if ch < '0' || ch > '9' {
-							allDec = false
-							break
-						}
-					}
-				}
-				if allDec {
-					continue
-				}
-			}
-			if strings.Contains(m, "::") || len(parts) >= 4 {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 func sortUniqueISPs(raw []string) []string {
 	seen := make(map[string]struct{}, len(raw))
