@@ -4,8 +4,13 @@ import { chinaPointMatcher, isChinaISPTarget, validProbeAddress } from '../utils
 import { chinaCity, chinaCityFromName } from '../utils/chinaCities';
 import { GlobePlaybackButton } from '../components/GlobePlaybackButton';
 import { GlobalMapToolbar, GlobeToolbar } from '../components/GlobeToolbar';
+import { ObservationBar } from '../components/network/ObservationBar';
 import { LinkDetailTabs, type LinkDetailView } from '../components/network/LinkDetailTabs';
-import { traceLinkForTarget, type TraceLink } from '../utils/networkTraceHistory';
+import {
+  inspectGeoLine, lineKey, observationTargets, observedFamilyLine, pickObservationLine,
+  recordedFamilies, reverseObservation, targetNodeKey, type GeoInspectState, type TraceFamilyIndex,
+} from '../utils/networkObservation';
+import { traceLinkForTarget, type TraceCursor, type TraceLink } from '../utils/networkTraceHistory';
 import { GlobalGlobeStage } from '../components/GlobalGlobeStage';
 import { GroupedSourceDock, NetworkSourcePill } from '../components/GroupedSourceDock';
 import { MeshSyncForm } from '../components/MeshSyncForm';
@@ -59,7 +64,6 @@ import {
 import { useNetworkSeries, type AdminSeriesTarget } from '../hooks/useNetworkSeries';
 import type { SmokePingLineItem } from '../components/SmokePingChart';
 import { groupNodesByContinent } from '../utils/continents';
-import { stripIPFamilyLabel } from '../utils/globeDedupe';
 import type { HistogramPinSnapshot } from '../components/LatencyHistogram';
 import {
   ChartLoadingSkeleton,
@@ -981,22 +985,6 @@ function geoBwPinKey(
   return `${sourceHostId}|${targetHostId}|${directFamily || 'auto'}|${routeMode || 'direct'}|${protocol || 'tcp'}`;
 }
 
-interface GeoInspectState {
-  selectedKey: string;
-  iata: string;
-  name: string;
-  lat: number;
-  lon: number;
-}
-
-function inspectGeoLine(t: any): GeoInspectState {
-  return { selectedKey: lineKey(t), iata: t.iata || '', name: t.target_name, lat: t.lat || 0, lon: t.lon || 0 };
-}
-
-function lineKey(t: any): string {
-  return `${t.target_id}|${t.protocol || ''}|${t.family || ''}|${t.route_mode || 'direct'}|${t.relay_host_id || ''}`;
-}
-
 function pinnedLineKey(sourceHostId: string, t: any): string {
   return `${sourceHostId}|${lineKey(t)}`;
 }
@@ -1065,12 +1053,6 @@ const LiveDurationLabel: React.FC<{ startedAtMs?: number | null; prefix?: string
     );
   }
 );
-
-function targetNodeKey(t: any): string {
-  if (t?.target_host_id) return `host:${t.target_host_id}`;
-  const clean = stripIPFamilyLabel(t?.target_name || t?.target_id || lineKey(t));
-  return `name:${String(t?.iata || '').trim().toUpperCase()}|${clean.toLowerCase()}`;
-}
 
 const NETWORK_SUB_TABS = ['global', 'china', 'relay', 'targets'] as const;
 const NETWORK_PROTOS = ['tcp', '', 'tls', 'icmp'] as const;
@@ -1161,10 +1143,14 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   const [err, setErr] = useState('');
   const {
     refreshTick, resolvedWindow, rangeKey, effectiveChinaProto, chinaISPICMPEnabled,
-    serverDefaultSourceId, serverDefaultLoaded, overview, targets, schedule, loadedSrcHostId,
+    serverDefaultSourceId, serverDefaultLoaded, overview: loadedOverview, targets, schedule, loadedSrcHostId, loadedSubTab,
     overviewLoading, overviewLoaded, overviewActiveRefresh, backboneData, traceMap, awaitingTrace, loadTraces,
     setTraces, triggerManualOverviewRefresh, clearOverview, advance: refreshNetwork,
   } = useNetworkOverview({ srcHostId, subTab, proto, family, chinaProto, setChinaProto, timeRange, refreshSec, setErr });
+  // 切源或从仅查询四网协议的页面返回时，旧目录不能覆盖新观测源，加载失败也一样。
+  const awaitingGlobal = subTab === 'global' && (loadedSubTab !== 'global' || loadedSrcHostId !== srcHostId);
+  const overview = awaitingGlobal ? null : loadedOverview;
+  const traceIndex: TraceFamilyIndex | undefined = overview?.global_trace_families;
   const probePlan = schedule?.source_host_id === srcHostId ? schedule : undefined;
   // 中国四网协议栈开关（IPv4 | IPv6 统一在顶部控制栏切换，保留另一栈已选趋势对比线路）
   const [chinaFamily, setChinaFamily] = useState<'ipv4' | 'ipv6'>('ipv4');
@@ -1186,12 +1172,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     setChinaSourceTour(false);
     setSrcHostId(nextId);
     setLockSourceNonce((n) => n + 1);
-  }, []);
-  const holdObservationView = () => {
-    if (subTab === 'global') setLockSourceNonce(n => n || 1);
-  };
-  const handleUnlockGlobalSource = useCallback(() => {
-    setLockSourceNonce(0);
   }, []);
   const [chinaChartMode, setChinaChartMode] = useState<'smokeping' | 'overlay'>(() =>
     readPrefString(VIEW_PREF_KEYS.NETWORK_CHINA_CHART_MODE, 'smokeping', NETWORK_CHART_MODES)
@@ -1247,16 +1227,36 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
 
   // 全球网络目标详情状态 + 地球当前聚焦城市（驱动「代表节点」卡片） + 跨源临时固定对比状态
   const [geoInspect, setGeoInspect] = useState<GeoInspectState | null>(null);
-  const [geoPanelOpen, setGeoPanelOpen] = useState(false);
+  const geoPanelOpen = geoInspect !== null;
   const [preferredGeoDetailView, setGeoDetailView] = useState<LinkDetailView>('latency');
   const [traceSelection, setTraceSelection] = useState<TraceLink | null>(null);
-  const lastGeoTargetPrefRef = useRef<{
-    targetHostId: string;
-    targetName: string;
-    iata: string;
-    family: string;
-    protocol: string;
-  } | null>(null);
+  const [traceCursor, setTraceCursor] = useState<TraceCursor | null>(null);
+  const closeObservation = useCallback(() => {
+    setGeoInspect(null);
+    setTraceSelection(null);
+  }, []);
+  const showBackbone = useCallback(() => {
+    closeObservation();
+    setGeoFocusRegion('GLOBAL');
+    setLockSourceNonce(0);
+  }, [closeObservation]);
+
+  const pickGlobalSource = useCallback((nextId: string) => {
+    if (!nextId) return;
+    // 选中当前目标作为源，与对调按钮语义相同。切到第三台则沿用原目标。
+    if (nextId !== srcHostId) {
+      if (geoInspect?.nodeKey === 'host:' + nextId) {
+        setGeoInspect(reverseObservation(geoInspect, srcHostId, hostNameMap.get(srcHostId) || srcHostId));
+        setTraceSelection(prev => prev?.sourceHostId === srcHostId && prev.targetHostId === nextId
+          ? { sourceHostId: nextId, targetHostId: srcHostId, family: prev.family } : null);
+      } else {
+        setTraceSelection(null);
+      }
+    }
+    setGeoFocusRegion('GLOBAL');
+    pickSourceManually(nextId);
+  }, [geoInspect, srcHostId, hostNameMap, pickSourceManually]);
+
   const [geoChartFullscreen, setGeoChartFullscreen] = useState(false);
   const [geoDetailChartTab, setGeoDetailChartTab] = useState<'trend' | 'histogram'>(() =>
     readPrefString(VIEW_PREF_KEYS.NETWORK_GEO_DETAIL_TAB, 'trend', NETWORK_DETAIL_CHART_TABS)
@@ -1492,15 +1492,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     chinaIspStore.setHoveredCell(null);
   }, [chinaIspStore, srcHostId, effectiveChinaProto]);
 
-  // 切换观测源时仅重置当前源未固定的勾选与地图详情，跨源临时固定（pinnedLines）完整保留
+  // 四网勾选依赖当前源。全球面板按对端身份续接，跨源固定曲线不受影响。
   const prevSrcRef = useRef(srcHostId);
   useEffect(() => {
     if (prevSrcRef.current && prevSrcRef.current !== srcHostId) {
       setSelectedLines([]);
-      setGeoInspect(null);
-      setGeoPanelOpen(false);
-      setGeoDetailView('latency');
-      setTraceSelection(null);
     }
     prevSrcRef.current = srcHostId;
   }, [srcHostId]);
@@ -2765,13 +2761,9 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
         };
       }),
       activeSourceId: srcHostId,
-      onSelectSource: (nextId: string) => {
-        if (!nextId) return;
-        setGeoFocusRegion('GLOBAL');
-        pickSourceManually(nextId);
-      },
+      onSelectSource: pickGlobalSource,
     }),
-    [netHosts, srcHostId, geoSourceHealthById, pickSourceManually]
+    [netHosts, srcHostId, geoSourceHealthById, pickGlobalSource]
   );
 
   const mapPoints: GeoNodePoint[] = useMemo(() => {
@@ -2779,6 +2771,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       id: lineKey(t),
       targetId: t.target_id,
       targetHostId: t.target_host_id,
+      traceFamilies: recordedFamilies(traceIndex, t.target_host_id),
       name: t.target_name,
       iata: t.iata,
       region: t.region,
@@ -2807,19 +2800,22 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       return rep;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [regionTargetClusters, isChinaPoint, metricStat]);
+  }, [regionTargetClusters, isChinaPoint, metricStat, traceIndex]);
 
   const selectObservationLine = useCallback((line: any) => {
     // 从告警定位到隐藏的四网目标时，同时显示该目标和详情。
     if (isChinaPoint(line)) setShowChinaPoints(true);
-    setGeoPanelOpen(true);
     setGeoInspect(inspectGeoLine(line));
-    setTraceSelection(null);
+    setTraceSelection(prev => prev?.sourceHostId === srcHostId && prev.targetHostId === line.target_host_id ? prev : null);
     setLockSourceNonce(n => n + 1);
     setGeoFocusRegion('GLOBAL');
-  }, [isChinaPoint]);
+  }, [isChinaPoint, srcHostId]);
 
-  const handleSelectGeoTargetRow = selectObservationLine;
+  const handleSelectGeoTargetRow = useCallback((line: any) => {
+    // 告警和节点明细定位的是一条指定线路，优先于之前手动选择的路由地址族。
+    selectObservationLine(line);
+    setTraceSelection(null);
+  }, [selectObservationLine]);
 
   const handleSelectGeoCityRow = useCallback((c: any) => {
     const match = sortedTargets.find(
@@ -2920,211 +2916,38 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     return items;
   }, [sortedTargets]);
 
-  // 桌面端全球网络自动选中默认目标（切源时优先延续上一目标，否则选延迟最低的非自身有效目标）
-  useEffect(() => {
-    if (subTab !== 'global' || isMobile || showNetSkeleton || sortedTargets.length === 0) return;
-    if (geoInspect) {
-      const stillValid = sortedTargets.some(
-        (t: any) =>
-          lineKey(t) === geoInspect.selectedKey ||
-          (geoInspect.iata && String(t.iata || '').toUpperCase() === geoInspect.iata.toUpperCase())
-      );
-      if (stillValid) return;
-    }
-    const pref = lastGeoTargetPrefRef.current;
-    let pick: any = null;
-    if (pref) {
-      if (pref.targetHostId && pref.targetHostId !== srcHostId) {
-        pick =
-          sortedTargets.find(
-            (t: any) =>
-              t.target_host_id === pref.targetHostId &&
-              (t.family || 'ipv4') === pref.family &&
-              String(t.protocol || '') === pref.protocol
-          ) ||
-          sortedTargets.find(
-            (t: any) => t.target_host_id === pref.targetHostId && (t.family || 'ipv4') === pref.family
-          ) ||
-          sortedTargets.find((t: any) => t.target_host_id === pref.targetHostId);
-      }
-      if (!pick && pref.targetName) {
-        pick = sortedTargets.find(
-          (t: any) => t.target_name === pref.targetName && t.target_host_id !== srcHostId
-        );
-      }
-      if (!pick && pref.iata) {
-        pick = sortedTargets.find(
-          (t: any) =>
-            String(t.iata || '').toUpperCase() === pref.iata.toUpperCase() &&
-            t.target_host_id !== srcHostId
-        );
-      }
-    }
-    if (!pick) {
-      pick =
-        sortedTargets.find((t: any) => {
-          if (t.target_host_id && t.target_host_id === srcHostId) return false;
-          const v = pickMetric(t);
-          return t.status !== 'icmp_unavailable' && !isProbeTimeout(v, t.loss_pct, t.status);
-        }) ||
-        sortedTargets.find((t: any) => !t.target_host_id || t.target_host_id !== srcHostId) ||
-        sortedTargets[0];
-    }
-    if (!pick) return;
-    // A map click can select the requested backbone peer as the new directory arrives.
-    setGeoInspect(current => current === geoInspect ? inspectGeoLine(pick) : current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subTab, isMobile, showNetSkeleton, sortedTargets, geoInspect, srcHostId]);
-
-  const geoInspectCandidates = useMemo(() => {
-    if (!geoInspect || loadedSrcHostId !== srcHostId) return [];
-    const inspectIata = String(geoInspect.iata || '').trim().toUpperCase();
-    const list = sortedTargets.filter((t: any) => {
-      const tIata = String(t.iata || '').trim().toUpperCase();
-      if (!inspectIata && !tIata) return true;
-      if (lineKey(t) === geoInspect.selectedKey) return true;
-      if (inspectIata && tIata && tIata === inspectIata) return true;
-      if (
-        inspectIata === '' &&
-        (geoInspect.lat !== 0 || geoInspect.lon !== 0) &&
-        Math.abs((t.lat || 0) - geoInspect.lat) < 0.05 &&
-        Math.abs((t.lon || 0) - geoInspect.lon) < 0.05
-      ) {
-        return true;
-      }
-      return false;
-    });
-    return list;
-  }, [geoInspect, sortedTargets, loadedSrcHostId, srcHostId]);
-
-  const geoActiveTarget = useMemo(() => {
-    if (!geoInspect || geoInspectCandidates.length === 0) return null;
-    return (
-      geoInspectCandidates.find((t: any) => lineKey(t) === geoInspect.selectedKey) ||
-      geoInspectCandidates[0]
-    );
-  }, [geoInspect, geoInspectCandidates]);
+  const targetChoices = useMemo(() => observationTargets(sortedTargets, srcHostId), [sortedTargets, srcHostId]);
+  const geoActiveTarget = geoInspect && pickObservationLine(targetChoices, geoInspect.nodeKey, geoInspect);
+  const geoActiveLines = geoInspect && targetChoices.get(geoInspect.nodeKey);
+  const activeTrace = traceLinkForTarget(srcHostId, geoActiveTarget, traceSelection);
+  const mapLine = geoActiveTarget && geoActiveLines && observedFamilyLine(
+    geoActiveLines, geoActiveTarget, preferredGeoDetailView === 'trace' ? activeTrace?.family : undefined);
+  const selectedMapTargetId = mapLine ? lineKey(mapLine) : undefined;
 
   const toggleChinaPoints = (visible: boolean) => {
     setShowChinaPoints(visible);
-    if (!visible && geoActiveTarget && isChinaPoint(geoActiveTarget)) {
-      setGeoPanelOpen(false);
-      setGeoInspect(null);
-      setTraceSelection(null);
-      lastGeoTargetPrefRef.current = null;
-    }
+    if (!visible && geoActiveTarget && isChinaPoint(geoActiveTarget)) closeObservation();
   };
 
-  // 记忆最近查看的目标，切换观测源后自动平滑延续
-  useEffect(() => {
-    if (!geoActiveTarget) return;
-    lastGeoTargetPrefRef.current = {
-      targetHostId: geoActiveTarget.target_host_id || '',
-      targetName: geoActiveTarget.target_name || '',
-      iata: String(geoActiveTarget.iata || '').trim().toUpperCase(),
-      family: geoActiveTarget.family || 'ipv4',
-      protocol: String(geoActiveTarget.protocol || ''),
-    };
-  }, [geoActiveTarget]);
-
-  // 地图选中高亮键：优先匹配当前目标节点在 mapPoints（及其多节点簇）中的代表 id，切换 IPv4/IPv6 时地图高亮不丢失
-  const selectedMapTargetId = useMemo(() => {
-    if (!geoActiveTarget) return undefined;
-    const activeNk = targetNodeKey(geoActiveTarget);
-    for (const pt of mapPoints) {
-      const subs = pt.clusterTargets && pt.clusterTargets.length >= 2 ? pt.clusterTargets : [pt];
-      for (const sub of subs) {
-        const subNk = sub.targetHostId
-          ? `host:${sub.targetHostId}`
-          : targetNodeKey({ iata: sub.iata, target_name: sub.name || sub.targetId || sub.id });
-        if (subNk === activeNk) return sub.id;
-      }
-    }
-    return geoActiveTarget.iata ? `iata:${geoActiveTarget.iata}` : lineKey(geoActiveTarget);
-  }, [geoActiveTarget, mapPoints]);
-
-  // P2 外层统一控制台：按目标节点身份（优先 target_host_id || target_name）分组，联动节点 + IPv4/IPv6 + 协议切换
-  const geoNodeGroups = useMemo(() => {
-    type NodeGroup = {
-      key: string;
-      name: string;
-      targetHostId: string;
-      bestLine: any;
-      worstLine: any;
-      worstState: LinkHealthState;
-      lines: any[];
-    };
-    const map = new Map<string, NodeGroup>();
-    const list: NodeGroup[] = [];
-    for (const cand of geoInspectCandidates) {
-      const nk = targetNodeKey(cand);
-      const st = effectiveAlertState(cand?.health);
-      let g = map.get(nk);
-      if (!g) {
-        g = {
-          key: nk,
-          name: cand.target_name || cand.target_id || '目标节点',
-          targetHostId: cand.target_host_id || '',
-          bestLine: cand,
-          worstLine: cand,
-          worstState: st,
-          lines: [cand],
-        };
-        map.set(nk, g);
-        list.push(g);
-      } else {
-        g.lines.push(cand);
-        if (compareHealthState(st, g.worstState) > 0) {
-          g.worstState = st;
-          g.worstLine = cand;
-        }
-      }
-    }
-    return list;
-  }, [geoInspectCandidates]);
-
-  const geoActiveNodeGroup = useMemo(() => {
-    if (!geoActiveTarget || geoNodeGroups.length === 0) return null;
-    const nk = targetNodeKey(geoActiveTarget);
-    return geoNodeGroups.find((g) => g.key === nk) || geoNodeGroups[0];
-  }, [geoActiveTarget, geoNodeGroups]);
-
-  // Independent of the open city so the sticky header can select any target of this source.
-  const targetChoices = useMemo(() => {
-    const choices = new Map<string, any[]>();
-    for (const line of sortedTargets) {
-      if (line.target_host_id === srcHostId) continue;
-      const key = targetNodeKey(line);
-      const lines = choices.get(key);
-      if (lines) lines.push(line);
-      else choices.set(key, [line]);
-    }
-    return choices;
-  }, [sortedTargets, srcHostId]);
-
-  const targetOptions = useMemo(() => Array.from(targetChoices, ([value, [line]]) => ({
-    value, label: stripIPFamilyLabel(line.target_name) || line.target_id, group: line.iata || '其他',
-  })), [targetChoices]);
-
   const geoActiveFamilyOptions = useMemo(() => {
-    if (!geoActiveNodeGroup || !geoActiveTarget) return [];
+    if (!geoActiveLines || !geoActiveTarget) return [];
     const curProto = geoActiveTarget.protocol || '';
     const out: Array<{ family: 'ipv4' | 'ipv6'; line: any }> = [];
     for (const fam of ['ipv4', 'ipv6'] as const) {
-      const famLines = geoActiveNodeGroup.lines.filter((l: any) => (l.family || 'ipv4') === fam);
+      const famLines = geoActiveLines.filter((l: any) => (l.family || 'ipv4') === fam);
       if (famLines.length === 0) continue;
       const rep = famLines.find((l: any) => l.protocol === curProto) || famLines[0];
       out.push({ family: fam, line: rep });
     }
     return out;
-  }, [geoActiveNodeGroup, geoActiveTarget]);
+  }, [geoActiveLines, geoActiveTarget]);
 
   const geoActiveProtoOptions = useMemo(() => {
-    if (!geoActiveNodeGroup || !geoActiveTarget) return [];
+    if (!geoActiveLines || !geoActiveTarget) return [];
     const curFam = geoActiveTarget.family === 'ipv6' ? 'ipv6' : 'ipv4';
     const seen = new Set<string>();
     const out: Array<{ protocol: string; line: any }> = [];
-    for (const l of geoActiveNodeGroup.lines) {
+    for (const l of geoActiveLines) {
       if ((l.family || 'ipv4') !== curFam) continue;
       const p = String(l.protocol || '').toLowerCase();
       if (!p || seen.has(p)) continue;
@@ -3132,73 +2955,53 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
       out.push({ protocol: p, line: l });
     }
     return out;
-  }, [geoActiveNodeGroup, geoActiveTarget]);
-
-  const handleSelectGeoNodeGroup = useCallback(
-    (group: { lines: any[]; bestLine: any }) => {
-      const curFam = geoActiveTarget?.family || 'ipv4';
-      const curProto = geoActiveTarget?.protocol || '';
-      const nextLine =
-        group.lines.find((l: any) => (l.family || 'ipv4') === curFam && l.protocol === curProto) ||
-        group.lines.find((l: any) => (l.family || 'ipv4') === curFam) ||
-        group.lines.find((l: any) => l.protocol === curProto) ||
-        group.bestLine;
-      if (!nextLine) return;
-      selectObservationLine(nextLine);
-    },
-    [geoActiveTarget, selectObservationLine]
-  );
+  }, [geoActiveLines, geoActiveTarget]);
 
   const pickObservationTarget = useCallback((key: string) => {
-    const lines = targetChoices.get(key);
-    if (!lines || showNetSkeleton) return;
-    handleSelectGeoNodeGroup({ lines, bestLine: lines[0] });
-  }, [targetChoices, showNetSkeleton, handleSelectGeoNodeGroup]);
-
-  const targetSelector = geoActiveTarget && (
-    <SelectDropdown
-      title="切换观测目标"
-      value={targetNodeKey(geoActiveTarget)}
-      options={targetOptions}
-      onChange={pickObservationTarget}
-      disabled={showNetSkeleton}
-      size="sm"
-      className="min-w-0 max-w-[min(60vw,280px)]"
-    />
-  );
+    const line = pickObservationLine(targetChoices, key, geoInspect);
+    if (line) selectObservationLine(line);
+  }, [targetChoices, geoInspect, selectObservationLine]);
 
   const inspectMapSource = useCallback(() => {
-    const target = geoActiveTarget || sortedTargets[0];
+    const target = geoActiveTarget || sortedTargets.find(t => t.target_host_id !== srcHostId);
     if (target) selectObservationLine(target);
-  }, [geoActiveTarget, sortedTargets, selectObservationLine]);
+  }, [geoActiveTarget, sortedTargets, srcHostId, selectObservationLine]);
 
   const selectMapTarget = useCallback((point: GeoNodePoint) => {
-    pickObservationTarget(targetNodeKey({ target_host_id: point.targetHostId, target_name: point.name, iata: point.iata }));
-  }, [pickObservationTarget]);
+    // 弧线直接携带实测行键。不能再次按城市或主机取第一条，否则点击高亮弧会换栈。
+    const line = sortedTargets.find(t => lineKey(t) === point.id);
+    if (!line || line.target_host_id === srcHostId) return;
+    if (geoActiveTarget?.target_host_id && line.target_host_id === geoActiveTarget.target_host_id &&
+        preferredGeoDetailView === 'trace' && point.id === selectedMapTargetId) {
+      selectObservationLine(geoActiveTarget);
+    } else {
+      selectObservationLine(line);
+    }
+  }, [sortedTargets, srcHostId, geoActiveTarget, selectedMapTargetId, preferredGeoDetailView, selectObservationLine]);
 
   const handleSelectGeoFamily = useCallback(
     (fam: 'ipv4' | 'ipv6') => {
-      if (!geoActiveNodeGroup) return;
+      if (!geoActiveLines) return;
       const curProto = geoActiveTarget?.protocol || '';
-      const famLines = geoActiveNodeGroup.lines.filter((l: any) => (l.family || 'ipv4') === fam);
+      const famLines = geoActiveLines.filter((l: any) => (l.family || 'ipv4') === fam);
       const nextLine = famLines.find((l: any) => l.protocol === curProto) || famLines[0];
       if (!nextLine) return;
       selectObservationLine(nextLine);
     },
-    [geoActiveNodeGroup, geoActiveTarget, selectObservationLine]
+    [geoActiveLines, geoActiveTarget, selectObservationLine]
   );
 
   const handleSelectGeoProto = useCallback(
     (nextProto: string) => {
-      if (!geoActiveNodeGroup || !geoActiveTarget) return;
+      if (!geoActiveLines || !geoActiveTarget) return;
       const curFam = geoActiveTarget.family === 'ipv6' ? 'ipv6' : 'ipv4';
-      const nextLine = geoActiveNodeGroup.lines.find(
+      const nextLine = geoActiveLines.find(
         (l: any) => (l.family || 'ipv4') === curFam && String(l.protocol || '').toLowerCase() === nextProto
       );
       if (!nextLine) return;
       selectObservationLine(nextLine);
     },
-    [geoActiveNodeGroup, geoActiveTarget, selectObservationLine]
+    [geoActiveLines, geoActiveTarget, selectObservationLine]
   );
 
   // 全球详情、固定曲线和直方图共享每个窗口的请求与数据，避免重复拉取同一线路。
@@ -4190,7 +3993,6 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
   );
   const targetErrorHint = targetError && <p role="alert" className="text-xs text-hm-error break-words">{targetError}</p>;
 
-  const activeTrace = traceLinkForTarget(srcHostId, geoActiveTarget, traceSelection);
   const geoDetailView = (preferredGeoDetailView === 'trace' && !activeTrace) ||
     (preferredGeoDetailView === 'bandwidth' && !activeGeoBwContext) ? 'latency' : preferredGeoDetailView;
   const traceFamilyPicker = geoDetailView === 'trace' && activeTrace && (
@@ -4204,13 +4006,15 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
     />
   );
   const geoDetailPanel = subTab === 'global' && geoPanelOpen && geoInspect && geoActiveTarget && geoSummary && (
-    <div onPointerDownCapture={holdObservationView} onKeyDownCapture={holdObservationView} className="@container/link space-y-2">
+    <div className="@container/link space-y-2">
       <div className={geoDetailView === 'trace' ? 'hm-route-layout' : 'flex flex-wrap items-center justify-between gap-2'}>
         <LinkDetailTabs view={geoDetailView} chart={geoDetailChartTab} hasTrace={!!activeTrace} hasBandwidth={!!activeGeoBwContext}
           onViewChange={setGeoDetailView} onChartChange={setGeoDetailChartTab} />
         {geoDetailView === 'trace' && activeTrace && (
           <Suspense fallback={<LoadingPill label="正在加载双向路由…" />}>
             <GlobalRoutePanel {...activeTrace} familyPicker={traceFamilyPicker} sourceName={currentSourceName}
+              cursor={traceCursor} onCursorChange={setTraceCursor} refreshOverview={refreshNetwork}
+              recorded={recordedFamilies(traceIndex, activeTrace.targetHostId).includes(activeTrace.family)}
               targetName={hostNameMap.get(activeTrace.targetHostId) || cleanTargetName(geoActiveTarget.target_name)} />
           </Suspense>
         )}
@@ -4237,6 +4041,42 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           </GlassButton>
         )}
       </div>
+      {geoDetailView !== 'trace' && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <SegmentedControl size="xs" scrollable aria-label="观测地址族" value={geoActiveTarget.family || 'ipv4'}
+            onChange={handleSelectGeoFamily}
+            options={geoActiveFamilyOptions.map(({ family, line }) => {
+              const state = effectiveAlertState(line.health);
+              const meta = isAlertState(state) || state === 'recovering' ? healthStateMeta(state) : null;
+              const reading = state === 'outage' ? '中断' : fmtLatency(pickMetric(line), line.loss_pct, line.status);
+              return {
+                value: family,
+                'aria-label': family === 'ipv6' ? 'IPv6' : 'IPv4',
+                label: <span className="inline-flex items-baseline gap-1.5">{family === 'ipv6' ? 'IPv6' : 'IPv4'}
+                  <span className={`tabular-nums ${meta?.textClass ?? 'text-[var(--hm-muted)]'}`}>{reading}</span>
+                  {line.loss_pct > 0 && line.status !== 'icmp_unavailable' && state !== 'outage' &&
+                    <span className={lossTextClassName(line.loss_pct, line.health?.suppressed)}>{formatLossPct(line.loss_pct)}</span>}
+                </span>,
+                title: [meta?.label, windowShortLabel, reading].filter(Boolean).join(' · '),
+              };
+            })} />
+          {geoActiveProtoOptions.length > 1
+            ? <SegmentedControl size="xs" mono aria-label="观测协议" value={geoActiveTarget.protocol}
+                onChange={handleSelectGeoProto} options={geoActiveProtoOptions.map(({ protocol, line }) => {
+                  const state = effectiveAlertState(line.health);
+                  const meta = healthStateMeta(state);
+                  return { value: protocol, label: protocol.toUpperCase(), title: meta.label,
+                    icon: isAlertState(state) && <span className={`size-1.5 rounded-full ${meta.dotClass}`} aria-label={meta.label} /> };
+                })} />
+            : <span className="px-1 font-mono uppercase text-[var(--hm-muted)]">{geoActiveTarget.protocol}</span>}
+          {activeGeoBwContext && (
+            <button type="button" title="打开当前观测源的中继设置" className="hm-pill-btn ml-auto h-7 gap-1 px-2"
+              onClick={() => { setRelaySourceHostId(srcHostId); setSubTab('relay'); }}>
+              <Waypoints className="size-3.5" /> 中继设置
+            </button>
+          )}
+        </div>
+      )}
       <div
         hidden={geoDetailView !== 'latency'}
         className={`hm-card-subtle p-3 space-y-3 transition-all ${
@@ -4465,9 +4305,9 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           </Suspense>
         </div>
       )}
-      {geoDetailView !== 'trace' && <details className="hm-card-subtle p-2.5 space-y-2">
-        <summary className="cursor-pointer text-xs text-[var(--hm-muted)]">目标、协议与地址族</summary>
-        {allGeoCityEntries.length > 1 && (() => {
+      {allGeoCityEntries.length > 1 && geoDetailView !== 'trace' && <details className="hm-card-subtle p-2.5 space-y-2">
+        <summary className="cursor-pointer text-xs text-[var(--hm-muted)]">按地区切换 · {allGeoCityEntries.length} 个地区</summary>
+        {(() => {
           const severeCityCount = allGeoCityEntries.filter((c) => isSevereState(c.worstState)).length;
           const hasAnyAlertCity =
             severeCityCount > 0 || allGeoCityEntries.some((c) => isAlertState(c.worstState));
@@ -4569,228 +4409,50 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           );
         })()}
 
-        {/* 第三行：外层联动选择器（目标节点 + IPv4/IPv6 + 协议） */}
-        {(geoNodeGroups.length > 0 || geoActiveFamilyOptions.length > 0 || geoActiveProtoOptions.length > 1) && (
-          <div
-            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[var(--hm-border)] text-[11px] pt-2.5"
-          >
-            {/* 1. 同地区目标节点切换（限高单行横向滚动，防止多节点撑高悬浮吸顶条遮挡视口） */}
-            {geoNodeGroups.length > 0 && (
-              <div className="flex items-center gap-1.5 min-w-0 max-w-full flex-1">
-                <span className="text-[var(--hm-muted)] shrink-0">节点</span>
-                <div className="flex items-center gap-1.5 max-h-[42px] overflow-x-auto hm-scroll-x py-0.5 min-w-0">
-                  {geoNodeGroups.map((group) => {
-                    const isCurNode = geoActiveNodeGroup?.key === group.key;
-                    const gState = group.worstState;
-                    const gShowDot = isAlertState(gState) || gState === 'recovering';
-                    const gSevere = isSevereState(gState);
-                    const gMeta = gShowDot ? healthStateMeta(gState) : null;
-                    const showLine = gSevere && group.worstLine ? group.worstLine : group.bestLine;
-                    const bestVal = pickMetric(showLine);
-                    const gLiveP50 = showLine?.live?.p50_ms > 0 ? Number(showLine.live.p50_ms) : 0;
-                    const gLiveLoss =
-                      showLine?.live?.loss_pct != null
-                        ? Number(showLine.live.loss_pct)
-                        : showLine.loss_pct;
-                    const gRatio = showLine?.health?.ratio > 0 ? Number(showLine.health.ratio) : 0;
-                    const gTitle = gMeta
-                      ? `${group.name} · ${gMeta.label}${
-                          gLiveP50 > 0 ? ` · 实时(3m) ${gLiveP50.toFixed(1)}ms` : ''
-                        }${
-                          showLine?.health?.baseline_p50_ms > 0
-                            ? ` · 基线 ${Number(showLine.health.baseline_p50_ms).toFixed(1)}ms`
-                            : ''
-                        } · ${windowShortLabel} ${fmtLatency(pickMetric(group.bestLine), group.bestLine.loss_pct, group.bestLine.status)}`
-                      : undefined;
-                    return (
-                      <button
-                        key={group.key}
-                        type="button"
-                        title={gTitle}
-                        onClick={() => {
-                          handleSelectGeoNodeGroup(group);
-                        }}
-                        className={`hm-pill-btn h-7 px-2.5 text-[11px] tabular-nums ${
-                          isCurNode ? 'hm-pill-btn-active' : ''
-                        }`}
-                      >
-                        {gMeta && (
-                          <span
-                            className={`size-1.5 rounded-full shrink-0 ${gMeta.dotClass}`}
-                            aria-label={gMeta.label}
-                          />
-                        )}
-                        <span className="truncate max-w-[180px]">{group.name}</span>
-                        <span
-                          data-num-anim="metric"
-                          className="font-mono font-semibold"
-                          style={{
-                            color: gSevere
-                              ? healthStateColor(gState, isLightTheme)
-                              : latencyColor(
-                                  bestVal,
-                                  showLine.loss_pct,
-                                  showLine.status,
-                                  Boolean(showLine?.health?.suppressed)
-                                ),
-                          }}
-                        >
-                          {gState === 'outage'
-                            ? '中断'
-                            : gSevere && gLiveP50 > 0
-                              ? fmtLatency(gLiveP50, gLiveLoss, '')
-                              : fmtLatency(bestVal, showLine.loss_pct, showLine.status)}
-                        </span>
-                        {gSevere && gState !== 'outage' && gRatio >= 1.25 && gMeta && (
-                          <span className={`font-mono text-[9.5px] font-semibold ${gMeta.textClass}`}>
-                            ×{gRatio.toFixed(1)}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 2. IPv4 / IPv6 协议栈切换（同时同步延迟与直连带宽测速） */}
-            {geoActiveFamilyOptions.length > 0 && (
-              <>
-                {geoNodeGroups.length > 0 && (
-                  <span className="h-4 w-px bg-[var(--hm-border)] hidden sm:inline-block shrink-0" />
-                )}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[var(--hm-muted)] shrink-0">协议栈</span>
-                  {geoActiveFamilyOptions.map(({ family: fam, line }) => {
-                    const curFam = geoActiveTarget.family === 'ipv6' ? 'ipv6' : 'ipv4';
-                    const isCurFam = curFam === fam;
-                    const fVal = pickMetric(line);
-                    const isSingleStack = geoActiveFamilyOptions.length === 1;
-                    const fSup = Boolean(line?.health?.suppressed);
-                    const fState = effectiveAlertState(line?.health);
-                    const fShowDot = isAlertState(fState) || fState === 'recovering';
-                    const fSevere = isSevereState(fState);
-                    const fMeta = fShowDot ? healthStateMeta(fState) : null;
-                    const fLiveP50 = line?.live?.p50_ms > 0 ? Number(line.live.p50_ms) : 0;
-                    const fLiveLoss =
-                      line?.live?.loss_pct != null ? Number(line.live.loss_pct) : line.loss_pct;
-                    const fLossShown = fSevere && line?.live ? fLiveLoss : line.loss_pct;
-                    return (
-                      <button
-                        key={fam}
-                        type="button"
-                        onClick={() => handleSelectGeoFamily(fam)}
-                        className={`hm-pill-btn h-7 px-2.5 text-[11px] tabular-nums ${
-                          isCurFam ? 'hm-pill-btn-active' : ''
-                        }`}
-                        title={
-                          fMeta
-                            ? `${fam === 'ipv6' ? 'IPv6' : 'IPv4'} · ${fMeta.label}${fLiveP50 > 0 ? ` · 实时(3m) ${fLiveP50.toFixed(1)}ms` : ''} · ${windowShortLabel} ${fmtLatency(fVal, line.loss_pct, line.status)}`
-                            : isSingleStack
-                              ? `当前节点仅支持 ${fam === 'ipv6' ? 'IPv6' : 'IPv4'} 单栈`
-                              : `切换到 ${fam === 'ipv6' ? 'IPv6' : 'IPv4'}（延迟与带宽测速同步生效）`
-                        }
-                      >
-                        {fMeta && (
-                          <span
-                            className={`size-1.5 rounded-full shrink-0 ${fMeta.dotClass}`}
-                            aria-label={fMeta.label}
-                          />
-                        )}
-                        <span className="font-mono font-semibold">{fam === 'ipv6' ? 'IPv6' : 'IPv4'}</span>
-                        <span
-                          data-num-anim="metric"
-                          className="font-mono font-semibold"
-                          style={{
-                            color: fSevere
-                              ? healthStateColor(fState, isLightTheme)
-                              : latencyColor(fVal, line.loss_pct, line.status, fSup),
-                          }}
-                        >
-                          {fState === 'outage'
-                            ? '中断'
-                            : fSevere && fLiveP50 > 0
-                              ? fmtLatency(fLiveP50, fLiveLoss, '')
-                              : fmtLatency(fVal, line.loss_pct, line.status)}
-                        </span>
-                        {fLossShown > 0 && line.status !== 'icmp_unavailable' && (
-                          <span
-                            className={`font-mono text-[10px] ${lossTextClassName(fLossShown, fSup)}`}
-                          >
-                            {formatLossPct(fLossShown)}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                  {geoActiveFamilyOptions.length === 1 && (
-                    <span className="text-[10px] text-[var(--hm-muted)] whitespace-nowrap">仅单栈</span>
-                  )}
-                </div>
-              </>
-            )}
-
-            {/* 3. 同节点同协议栈存在多种探测协议时展示协议切换 */}
-            {geoActiveProtoOptions.length > 1 ? (
-              <>
-                <span className="h-4 w-px bg-[var(--hm-border)] hidden sm:inline-block shrink-0" />
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[var(--hm-muted)] shrink-0">协议</span>
-                  {geoActiveProtoOptions.map(({ protocol: pKey, line: pLine }) => {
-                    const isCurProto = String(geoActiveTarget.protocol || '').toLowerCase() === pKey;
-                    const pState = effectiveAlertState(pLine?.health);
-                    const pMeta =
-                      isAlertState(pState) || pState === 'recovering'
-                        ? healthStateMeta(pState)
-                        : null;
-                    return (
-                      <button
-                        key={pKey}
-                        type="button"
-                        onClick={() => handleSelectGeoProto(pKey)}
-                        title={pMeta ? `${pKey.toUpperCase()} · ${pMeta.label}` : undefined}
-                        className={`hm-pill-btn h-7 px-2.5 text-[11px] font-mono uppercase ${
-                          isCurProto ? 'hm-pill-btn-active' : ''
-                        }`}
-                      >
-                        {pMeta && (
-                          <span
-                            className={`size-1.5 rounded-full shrink-0 ${pMeta.dotClass}`}
-                            aria-label={pMeta.label}
-                          />
-                        )}
-                        <span>{pKey}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            ) : (
-              geoActiveTarget.protocol && (
-                <>
-                  <span className="h-4 w-px bg-[var(--hm-border)] hidden sm:inline-block shrink-0" />
-                  <StatusPill tone="neutral" className="text-[10px] font-mono uppercase px-2 py-0">
-                    {geoActiveTarget.protocol}
-                  </StatusPill>
-                </>
-              )
-            )}
-          </div>
-        )}
-        {geoActiveTarget.target_host_id && geoActiveTarget.target_host_id !== srcHostId && (
-          <GlassButton size="sm"
-            onClick={() => { setRelaySourceHostId(srcHostId); setSubTab('relay'); }}
-            className="text-xs !px-2.5 text-hm-warn">
-            <Waypoints /> 中继设置
-          </GlassButton>
-        )}
       </details>}
+    </div>
+  );
+
+  const globalLoadFailed = Boolean(err && (!overview || awaitingGlobal));
+  const globalTopology = lockSourceNonce > 0 || geoPanelOpen ? 'source' : 'backbone';
+  const openRecordedTrace = (key: string, family: TraceLink['family']) => {
+    const line = pickObservationLine(targetChoices, key, geoInspect);
+    if (!line || !recordedFamilies(traceIndex, line.target_host_id).includes(family)) return;
+    if (geoInspect?.nodeKey !== key) selectObservationLine(line);
+    setTraceSelection({ sourceHostId: srcHostId, targetHostId: line.target_host_id, family });
+    setGeoDetailView('trace');
+  };
+  const endpoints = (
+    <ObservationBar picker={geoSourcePicker} targets={targetChoices} targetKey={geoInspect?.nodeKey}
+      history={traceIndex} loading={showNetSkeleton} failed={globalLoadFailed} onPick={pickObservationTarget}
+      onTrace={openRecordedTrace} traceFamily={activeTrace?.family} showingTrace={geoDetailView === 'trace'} />
+  );
+  const missingCoords = geoActiveTarget && (!mapSource || !hasGlobeCoordinates(mapSource) || !hasGlobeCoordinates(geoActiveTarget));
+  const noGlobalTargets = !showNetSkeleton && !globalLoadFailed && targetChoices.size === 0;
+  const globalNotice = globalLoadFailed ? (
+    <div role="alert" className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
+      <span>{pendingSourceName || '观测源'} 的线路加载失败</span>
+      <button className="hm-pill-btn h-7 px-3 text-hm-accent" type="button" onClick={triggerManualOverviewRefresh}>重新加载</button>
+    </div>
+  ) : showNetSkeleton ? null
+    : noNetHosts ? '暂无开启网络探测的节点'
+    : noGlobalTargets && rankedDirectTargets.length ? '此源只有四网目标，可打开「中国四网观测点」'
+    : noGlobalTargets ? '当前时间范围内没有直连观测数据'
+    : missingCoords ? '缺少坐标，地图无法定位此链路'
+    : geoActiveTarget && !mapLine ? '当前时间范围内没有此地址族的直连采样'
+    : !geoPanelOpen && globalTopology === 'source' && !mapPoints.some(hasGlobeCoordinates) ? '目标没有定位坐标，可直接从上方选择'
+    : null;
+  const pendingDetails = geoInspect && !geoDetailPanel && (
+    <div role="status" className="px-4 py-12 text-center text-xs text-[var(--hm-muted)]">
+      {showNetSkeleton ? globeLoadingLabel : globalNotice || (
+        <>当前观测源没有到「{geoInspect.name}」的直连数据，请选择其他目标或调整时间范围。</>
+      )}
     </div>
   );
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <NetworkHeader host={headerHost} tab={subTab} onChange={setSubTab} onInteract={holdObservationView}>
+      <NetworkHeader host={headerHost} tab={subTab} onChange={setSubTab}>
         {isMobile ? (
           <NetworkMobileBar
             subTab={subTab}
@@ -4914,7 +4576,7 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
           {compareError || geoError} · 可点击刷新重试
         </div>
       )}
-      {err && (
+      {err && !(subTab === 'global' && globalLoadFailed) && (
         <div className="px-3.5 py-2.5 rounded-[14px] bg-hm-negative/12 border border-hm-negative/28 text-hm-error text-xs flex items-center justify-between gap-2">
           <span>{err}</span>
           <button
@@ -5341,29 +5003,42 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
         <div className="space-y-4">
             <GlobalGlobeStage
               open={geoPanelOpen}
-              toolbar={<GlobalMapToolbar region={geoFocusRegion} onRegionChange={next => { setGeoFocusRegion(next); setRegionFocusRequest(n => n + 1); }} picker={geoSourcePicker}>
+              focusRequest={lockSourceNonce}
+              toolbar={<GlobalMapToolbar region={geoFocusRegion} picker={geoSourcePicker}
+                onRegionChange={next => { setGeoFocusRegion(next); setRegionFocusRequest(n => n + 1); }}
+                observation={{
+                  topology: globalTopology,
+                  onChange: mode => mode === 'backbone' ? showBackbone() : pickGlobalSource(srcHostId),
+                  endpoints: !geoPanelOpen && endpoints,
+                  notice: globalNotice && !pendingDetails && (
+                    <div className="hm-globe-strip mx-auto mt-1.5 w-fit max-w-full px-3 py-1.5 text-[11px]">{globalNotice}</div>
+                  ),
+                }}>
                 <label className="inline-flex h-7 cursor-pointer items-center gap-2 whitespace-nowrap text-[11px] font-medium">
                   中国四网观测点
                   <Switch size="sm" aria-label="显示中国四网观测点" checked={showChinaPoints} onChange={toggleChinaPoints} />
                 </label>
               </GlobalMapToolbar>}
-              onClose={() => setGeoPanelOpen(false)}
-              panel={geoDetailPanel}
-              heading={<>
-                  <span className="truncate max-w-[min(60vw,240px)]" title={overview?.source_host_name}>{overview?.source_host_name || '观测源'}</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[var(--hm-muted)] shrink-0" />
-                  {targetSelector}
-              </>}
+              onClose={closeObservation}
+              panel={geoDetailPanel || pendingDetails}
+              heading={endpoints}
             >
               {(insetRight, insetTop, controlsTop) => (
                 <Suspense fallback={<GlobeLoadingPlaceholder height="100%" fullBleed label={globeLoadingLabel} />}>
                   <GlobalLiveGlobeHost
-                    routeTargetId={selectedMapTargetId}
+                    topology={globalTopology}
+                    routeTargetId={geoActiveTarget ? lineKey(geoActiveTarget) : undefined}
                     onSelectTarget={selectMapTarget}
-                    source={showNetSkeleton ? undefined : mapSource}
-                    targets={showNetSkeleton ? [] : mapPoints}
-                    backbone={showNetSkeleton ? undefined : backboneData}
-                    onInspectSource={inspectMapSource} detailPanelOpen={geoPanelOpen} targetSourceId={loadedSrcHostId}
+                    onSelectTrace={point => {
+                      if (!point.targetHostId || !point.traceFamilies?.length) return;
+                      const preferred = activeTrace?.targetHostId === point.targetHostId ? activeTrace.family : point.family;
+                      const family = point.traceFamilies.find(f => f === preferred) ?? point.traceFamilies[0];
+                      openRecordedTrace('host:' + point.targetHostId, family);
+                    }}
+                    source={mapSource}
+                    targets={mapPoints}
+                    backbone={backboneData}
+                    onInspectSource={inspectMapSource} detailPanelOpen={geoPanelOpen} targetSourceId={awaitingGlobal ? undefined : loadedSrcHostId}
                     viewportInsetRight={insetRight} viewportInsetTop={insetTop} controlsTopOffset={controlsTop}
                     fitOverview
                     focusRegion={geoFocusRegion}
@@ -5379,18 +5054,11 @@ export const NetworkPage: React.FC<NetworkPageProps> = ({
                     onOpenChinaNet={handleJumpAdminChinaNet}
                     onOpenHostDetail={onSelectHost}
                     lockSourceNonce={lockSourceNonce}
-                    onUnlockSource={handleUnlockGlobalSource}
+                    onUnlockSource={showBackbone}
                   />
                 </Suspense>
               )}
             </GlobalGlobeStage>
-          {!isMobile && !geoPanelOpen && !showNetSkeleton && targetOptions.length > 0 && !mapPoints.some(hasGlobeCoordinates) && (
-            <div className="hm-card flex items-center justify-between gap-3 p-3 text-xs">
-              <span className="text-[var(--hm-muted)]">当前目标没有可用于地图定位的坐标</span>
-              <SelectDropdown size="sm" value="" title="选择观测目标" placeholder="选择观测目标"
-                options={targetOptions} onChange={pickObservationTarget} />
-            </div>
-          )}
           {!showNetSkeleton && (
             <LinkHealthBanner
               variant="card"

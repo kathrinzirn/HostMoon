@@ -1,4 +1,5 @@
 import { useGlobeWindow } from './GlobeMainWindow';
+import { useOverlayStackEntry } from './ui/Sheet';
 import { GlobeViewContext } from './GlobalGlobeStage';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Check, Grid3X3, Maximize2, X } from 'lucide-react';
@@ -93,6 +94,8 @@ export interface GeoNodePoint {
   clusterTargets?: GeoNodePoint[];
   /** 当前显示的城市簇包含四网观测点，骨干巡展时也要显示该城市。 */
   hasChinaISP?: boolean;
+  /** 管理端当前源与此主机对实际留存的路由地址族。 */
+  traceFamilies?: readonly ('ipv4' | 'ipv6')[];
 }
 
 export interface BackboneNodeData {
@@ -226,6 +229,8 @@ export interface WorldGeoMapProps {
   backbone?: BackboneTopologyData | null;
   focusRegion?: GlobeRegionKey;
   regionFocusRequest?: number;
+  /** 显式选择拓扑时，播放、暂停和大区定位只影响镜头。 */
+  topology?: 'backbone' | 'source';
   metricLabel?: 'P50' | 'P95' | 'MAX';
   height?: number | string;
   /** 是否开启拖拽/缩放旋转（主地图默认开启；紧凑预览按调用方设置） */
@@ -238,6 +243,7 @@ export interface WorldGeoMapProps {
   /** 用户选择的观测目标；悬停高亮独立于镜头。 */
   routeTargetId?: string;
   onSelectTarget?: (target: GeoNodePoint) => void;
+  onSelectTrace?: (target: GeoNodePoint) => void;
   onInspectSource?: () => void;
   detailPanelOpen?: boolean;
   targetSourceId?: string;
@@ -626,6 +632,10 @@ function buildTargetTooltipHtml(
     const dotHtml = dotCol
       ? `<span style="width:${compactMini ? 5 : 6}px;height:${compactMini ? 5 : 6}px;border-radius:99px;background:${dotCol};display:inline-block;flex-shrink:0${hm && hm.online && !hm.stale && !showAlertDot ? ';box-shadow:0 0 6px rgba(48,209,88,0.5)' : ''}"></span>`
       : '';
+    const history = m.primary.traceFamilies;
+    const traceTag = history?.length
+      ? `<b style="color:var(--hm-accent);font-size:10px;white-space:nowrap">MTR${compactMini ? '' : ' ' + history.map(f => f === 'ipv4' ? 'v4' : 'v6').join('/')}</b>`
+      : '';
     const scoreHtml =
       !compactMini && hm && hm.online && !hm.stale && typeof hm.healthScore === 'number' && hm.healthScore > 0 && !denseTelemetry
         ? `<span style="font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;color:${healthColor(hm.healthScore)};flex-shrink:0">${hm.healthScore.toFixed(0)}</span>`
@@ -638,7 +648,7 @@ function buildTargetTooltipHtml(
         : 'margin-top:3.5px';
     return `<div style="${rowPad}">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:${compactMini ? 6 : 10}px;font-size:${compactMini ? '10px' : '11px'};line-height:1.3">
-        <span style="display:inline-flex;align-items:center;gap:${compactMini ? 4 : 5}px;overflow:hidden;min-width:0">${dotHtml}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-weight:${hm ? '600' : '500'}">${escapeHtml(m.name)}</span>${scoreHtml}</span>
+        <span style="display:inline-flex;align-items:center;gap:${compactMini ? 4 : 5}px;overflow:hidden;min-width:0">${dotHtml}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-weight:${hm ? '600' : '500'}">${escapeHtml(m.name)}</span>${traceTag}${scoreHtml}</span>
         ${metricHtml}
       </div>${telHtml}
     </div>`;
@@ -1217,7 +1227,7 @@ function buildBackboneGraph(
         <span style="opacity:.7">PLR ${loss.toFixed(1)}%${escapeHtml(subTag)}</span>
       </div>${liveLine}`;
     nextArcs.push({
-      id: `bb-arc:${ek}`,
+      id: `bb-arc:${ek}`, continuous: true,
       from: { lon: agg.a.lon, lat: agg.a.lat },
       to: { lon: agg.b.lon, lat: agg.b.lat },
       endpoints: [agg.a.nodeId, agg.b.nodeId],
@@ -1453,6 +1463,9 @@ interface AnimatedCityPickerOverlayProps {
   onInspectSource?: () => void;
   targetByKey: ReadonlyMap<string, GeoNodePoint>;
   onSelectTarget?: (target: GeoNodePoint) => void;
+  onSelectTrace?: (target: GeoNodePoint) => void;
+  routeTargetId?: string;
+  insetTop?: number;
   onOpenChinaNet?: (hostId: string) => void;
   onOpenHostDetail?: (hostId: string) => void;
   onClose: () => void;
@@ -1474,7 +1487,7 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
   onSelectSourceItem,
   onInspectSource,
   targetByKey,
-  onSelectTarget,
+  onSelectTarget, onSelectTrace, routeTargetId, insetTop = 0,
   onOpenChinaNet,
   onOpenHostDetail,
   onClose,
@@ -1595,6 +1608,11 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
     rendered.iata || rendered.label
   );
   const hasSelectable = rendered.items.some((it) => Boolean(it.sourceId));
+  const safeTop = Math.min(insetTop, Math.max(0, rendered.boxH - 180));
+  const bottom = pos.bottom !== undefined ? Math.min(pos.bottom, Math.max(8, rendered.boxH - safeTop - 180)) : undefined;
+  const top = Math.max(safeTop, Math.min(pos.top, rendered.boxH - 180));
+  const listHeight = Math.min(pos.maxListHeight ?? (compactBox ? 126 : 328),
+    Math.max(96, rendered.boxH - (bottom === undefined ? top : bottom + safeTop) - 84));
   const isOpen = phase === 'open';
   const isClosing = phase === 'closing';
   const hasMorphAnchor = Boolean(rendered.anchorRect && !compactBox);
@@ -1740,7 +1758,7 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
       aria-label={`${rendered.label} 节点详情浮窗`}
       style={{
         left: pos.left,
-        ...(pos.bottom !== undefined ? { bottom: pos.bottom } : { top: pos.top }),
+        ...(bottom !== undefined ? { bottom } : { top }),
         width: pos.width,
         transformOrigin,
         transform: outerTransform,
@@ -1788,7 +1806,7 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
 
       {/* 节点统一圆角卡片列表（无论是否公开/存在主机遥测，均完整渲染操作按钮，彻底修复 PEK 无按钮问题） */}
       <div
-        style={pos.maxListHeight ? { maxHeight: pos.maxListHeight } : undefined}
+        style={{ maxHeight: listHeight }}
         className={`${compactBox ? 'p-1.5 space-y-1.5 max-h-[126px]' : 'p-2.5 space-y-2 max-h-[328px]'} overflow-y-auto`}
       >
         {rendered.items.map((item, idx) => {
@@ -1802,7 +1820,8 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
           const canJumpChina = Boolean(onOpenChinaNet && (hm?.hasChinaNet || item.hasChinaNet) && targetHostId);
           const canOpenDetail = Boolean(onOpenHostDetail && targetHostId && !compactBox);
           const showTargetAction = Boolean(onSelectTarget && !item.isCurrent && targetHostId !== sourcePicker.activeSourceId);
-          const target = targetByKey.get(`host:${targetHostId}`) ?? targetByKey.get(item.targetLineKey ?? item.key);
+          const target = targetByKey.get(item.targetLineKey ?? item.key) ?? targetByKey.get(`host:${targetHostId}`);
+          const isDestination = Boolean(target && routeTargetId && (target.id === routeTargetId || target.targetId === routeTargetId));
           const hasActions = canPick || canJumpChina || canOpenDetail || showTargetAction;
 
           const metricNode = (
@@ -1840,7 +1859,7 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
                   : `background-color 260ms ease, border-color 260ms ease`,
               }}
               className={`rounded-[12px] border ${compactBox ? 'p-2' : 'p-2.5'} ${
-                item.isCurrent
+                item.isCurrent || isDestination
                   ? 'border-hm-accent/42 bg-hm-accent/[0.075]'
                   : isOpen
                     ? 'border-[var(--hm-border)]/75 bg-slate-900/[0.025] dark:bg-white/[0.035]'
@@ -1952,18 +1971,23 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
                             查看链路趋势
                           </button>
                         )}
+                        {onSelectTrace && target?.traceFamilies?.length ? (
+                          <button type="button" title="查看该节点的双向路由历史"
+                            className="hm-pill-btn h-6 px-2 text-[10px] font-semibold text-hm-accent"
+                            onClick={() => { onClose(); onSelectTrace(target); }}>MTR</button>
+                        ) : null}
                         {showTargetAction && (
                           <button
                             type="button"
-                            disabled={!target}
-                            title={target ? '查看当前观测源到此节点的链路' : '当前观测源及筛选条件下暂无此节点的探测线路'}
+                            disabled={!target || isDestination}
+                            title={isDestination ? '当前观测目标' : target ? '查看当前观测源到此节点的链路' : '当前观测源及筛选条件下暂无此节点的探测线路'}
                             className="inline-flex items-center h-6 px-2 rounded-full text-[10px] font-medium text-hm-accent bg-hm-accent/10 disabled:opacity-45"
                             onClick={() => {
                               if (target) onSelectTarget?.(target);
                               onClose();
                             }}
                           >
-                            设为观测目标
+                            {isDestination ? '当前目标' : '设为观测目标'}
                           </button>
                         )}
                         {canPick && (
@@ -2005,7 +2029,7 @@ const AnimatedCityPickerOverlay: React.FC<AnimatedCityPickerOverlayProps> = Reac
                 ? hasSelectable
                   ? '点击设为观测源'
                   : '暂无可选观测源'
-                : '已暂停旋转 · 点击空白处恢复'}
+                : '点击地图空白处关闭'}
             </span>
             {!compactBox && <span className="font-mono opacity-75">ESC 关闭</span>}
           </div>
@@ -2021,7 +2045,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   targets,
   backbone,
   focusRegion = 'GLOBAL',
-  regionFocusRequest = 0,
+  regionFocusRequest = 0, topology,
   metricLabel = 'P50',
   height = 'var(--hm-globe-stage-height, 65dvh)',
   interactive,
@@ -2029,7 +2053,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   fullscreenTitle,
   selectedTargetId,
   routeTargetId,
-  onInspectSource, detailPanelOpen, targetSourceId,
+  onInspectSource, detailPanelOpen, targetSourceId, onSelectTrace,
   onSelectTarget,
   sourcePicker,
   onFocusedClusterChange,
@@ -2098,7 +2122,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   sourcePickerRef.current = sourcePicker;
 
   const initLocked = Boolean(typeof lockSourceNonce === 'number' && lockSourceNonce > 0);
-  const [sourceLocked, setSourceLocked] = useState<boolean>(initLocked);
+  const [localLocked, setSourceLocked] = useState<boolean>(initLocked);
+  const sourceLocked = topology ? topology === 'source' : localLocked;
   const [lockEpoch, setLockEpoch] = useState<number>(initLocked ? 1 : 0);
   const [pickedTarget, setPickedTarget] = useState<{ id: string; lat?: number; lon?: number } | null>(() =>
     initLocked ? pickActiveSourceCoord(sourcePicker) : null
@@ -2115,7 +2140,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   const isLargeGlobe = !isCompact && (typeof height === 'string' || height >= 260);
   const showFullscreenBtn = allowFullscreen ?? (isTouchEnv || isLargeGlobe);
   // 大的全球地球默认开启自动缓慢自转与地区轮番展开（无源全球骨干预览）；
-  // 默认详情可以随巡展显示；用户选源或选目标后，由 lockSourceNonce 锁定观测路径。
+  // 选择观测源或目标后锁定单源，区域定位保持当前图。
   const baseAutoTour =
     (autoTour ?? (!isCompact && isLargeGlobe)) &&
     focusRegion === 'GLOBAL' &&
@@ -2150,7 +2175,12 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
     const nextNonce = typeof lockSourceNonce === 'number' ? lockSourceNonce : 0;
     if (nextNonce === lastLockNonceRef.current) return;
     lastLockNonceRef.current = nextNonce;
-    if (nextNonce > 0) {
+    if (nextNonce === 0) {
+      setSourceLocked(false);
+      setPickedTarget(null);
+      setPausedScene(null);
+      lastLockCoordRef.current = null;
+    } else {
       setSourceLocked(true);
       setInlinePreviewActive(false);
       setFsPreviewActive(false);
@@ -2205,7 +2235,8 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   }, [routeTargetId, targets]);
 
   const cameraLock = useMemo<GlobeCameraLock | null>(() => {
-    if (!sourceLocked || focusRegion !== 'GLOBAL' || lastRegionRequest.current !== regionFocusRequest) return null;
+    if (!sourceLocked || focusRegion !== 'GLOBAL' ||
+      (!topology && lastRegionRequest.current !== regionFocusRequest)) return null;
     let srcLon = source?.lon;
     let srcLat = source?.lat;
     let srcKey = source?.id || source?.name || '';
@@ -2260,7 +2291,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         rev: 0,
       };
     }
-    const zoom = isMobile || isCompact ? CAMERA_LOCK_DEFAULT_ZOOM_COMPACT : CAMERA_LOCK_DEFAULT_ZOOM_DESKTOP;
+    const zoom = topology ? 1 : isMobile || isCompact ? CAMERA_LOCK_DEFAULT_ZOOM_COMPACT : CAMERA_LOCK_DEFAULT_ZOOM_DESKTOP;
     const destination = routeEnd && isValidCoord(routeEnd.lat, routeEnd.lon) && (!pickedTarget || sourceSyncedToPicked)
       ? { lat: routeEnd.lat, lon: routeEnd.lon } : undefined;
     return {
@@ -2271,7 +2302,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
       zoom,
     };
   }, [
-    sourceLocked, regionFocusRequest,
+    sourceLocked, regionFocusRequest, topology,
     routeEnd?.lat,
     routeEnd?.lon,
     source?.id,
@@ -2299,7 +2330,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   }, [fsOpen, effectiveAutoTour, prefersReducedMotion]);
 
   // 大区定位只移动镜头，保留点选前的拓扑，避免仅存在于巡展的节点在放大时消失。
-  const isInlineBackbone = focusRegion !== 'GLOBAL' ? Boolean(globeView?.view?.backbone)
+  const isInlineBackbone = topology ? topology === 'backbone' : focusRegion !== 'GLOBAL' ? Boolean(globeView?.view?.backbone)
     : Boolean(baseAutoTour && !sourceLocked && (pausedScene ? pausedScene === 'backbone' : inlinePreviewActive));
   const isFsBackbone = Boolean(baseAutoTour && !sourceLocked && (pausedScene ? pausedScene === 'backbone' : fsPreviewActive));
 
@@ -2324,7 +2355,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
     for (const cluster of targets) {
       for (const point of cluster.clusterTargets ?? [cluster]) {
         byKey.set(`tgt:${point.id}`, point);
-        if (point.targetHostId) byKey.set(`host:${point.targetHostId}`, point);
+        if (point.targetHostId && !byKey.has(`host:${point.targetHostId}`)) byKey.set(`host:${point.targetHostId}`, point);
       }
     }
     return byKey;
@@ -2360,14 +2391,6 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
             (pt.iata && selectedTargetId === `iata:${pt.iata}`))
       );
 
-    const isClusterSelected = (t: GeoNodePoint): boolean => {
-      if (isNodeSelected(t)) return true;
-      if (Array.isArray(t.clusterTargets)) {
-        return t.clusterTargets.some((sub) => isNodeSelected(sub));
-      }
-      return false;
-    };
-
     const nextArcs: GlobeArcItem[] = [];
     const nextNodes: GlobeNodeItem[] = [];
     const usedIds = new Map<string, number>();
@@ -2375,20 +2398,22 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
     for (const t of validTargets) {
       const rawSubs = Array.isArray(t.clusterTargets) && t.clusterTargets.length >= 1 ? t.clusterTargets : [t];
       const physicalCount = dedupePhysicalGeoTargets(rawSubs).length;
-      const val = t.metricMs ?? t.p50Ms ?? t.meanMs ?? t.p95Ms;
-      const isSel = isClusterSelected(t);
+      // 城市保留聚合告警环。选中线的颜色、流态、悬停和点击只使用这一条测量。
+      const selected = selectedTargetId ? rawSubs.find(isNodeSelected) : undefined;
+      const isSel = Boolean(selected);
+      const line = selected ?? t;
+      const val = line.metricMs ?? line.p50Ms ?? line.meanMs ?? line.p95Ms;
       const worstSub = pickWorstTargetSub(rawSubs);
-      const flowSub = pickFlowTargetSub(rawSubs);
+      const flowSub = selected ?? pickFlowTargetSub(rawSubs);
       const flow = buildGlobeArcFlow(flowSub.live, flowSub.health);
       const worstState = suppressAlerts ? 'healthy' : effectiveAlertState(worstSub.health);
-      const isOutage = !suppressAlerts && worstState === 'outage';
-      const isFlowOutage = !suppressAlerts && flow?.state === 'outage';
+      const lineState = selected && !suppressAlerts ? effectiveAlertState(selected.health) : worstState;
+      const isOutage = !suppressAlerts && (lineState === 'outage' || flow?.state === 'outage');
       const isCrit = !suppressAlerts && isCriticalOrOutage(worstState);
-      const clusterSuppress =
-        suppressAlerts ||
-        (!isAlertState(worstState) && rawSubs.some((s) => Boolean(s.health?.suppressed)));
-      const col = latencyColor(val, t.lossPct, t.status, clusterSuppress);
-      const arcCol = isOutage || isFlowOutage ? (light ? '#8E8E93' : '#98989D') : col;
+      const suppressLine = suppressAlerts || (selected ? Boolean(selected.health?.suppressed)
+        : !isAlertState(worstState) && rawSubs.some(s => s.health?.suppressed));
+      const col = latencyColor(val, line.lossPct, line.status, suppressLine);
+      const arcCol = isOutage ? (light ? '#8E8E93' : '#98989D') : col;
       const statusRingColor =
         !suppressAlerts && isSevereState(worstState)
           ? healthStateColor(worstState, light)
@@ -2402,7 +2427,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         suppressAlerts,
         targetTipMode
       );
-      const arcId = `arc:${t.id}`;
+      const arcId = `arc:${line.id}`;
 
       // 与骨干预览态对齐地区节点 ID，鼠标悬停切换视图时 Tooltip 无缝刷新不闪烁
       const baseId = `node:${makeRegionKey(t.iata, t.lat, t.lon)}`;
@@ -2414,11 +2439,11 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         const sameSpot = Math.abs(source.lat - t.lat) < 0.08 && Math.abs(source.lon - t.lon) < 0.08;
         if (!sameSpot) {
           nextArcs.push({
-            id: arcId,
+            id: arcId, continuous: true,
             from: { lon: source.lon, lat: source.lat },
             to: { lon: t.lon, lat: t.lat },
             color: arcCol,
-            width: isSel ? 2.6 : isCompact ? 1.35 : 1.75,
+            width: isSel ? 3 : isCompact ? 1.35 : 1.75,
             opacity: selectedTargetId
               ? isSel
                 ? 1
@@ -2436,13 +2461,16 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
                 ? { ...flow, state: 'healthy', suppressAlertVisual: true }
                 : flow
               : undefined,
-            tooltipHtml,
-            data: t,
+            tooltipHtml: selected && selected !== t
+              ? buildTargetTooltipHtml(selected, metricLabel, light, effectiveNowMs, telemetryIdx, suppressAlerts, targetTipMode)
+              : tooltipHtml,
+            data: line,
           });
         }
       }
 
-      const baseLabel = t.iata || t.name;
+      const showTrace = (isSel || physicalCount === 1) && Boolean(line.traceFamilies?.length);
+      const baseLabel = (t.iata || line.name) + (showTrace ? ' · MTR' : '');
       nextNodes.push({
         id: nodeId,
         arcId,
@@ -2598,23 +2626,16 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
     }
     setInlinePicker(null);
     setFsPicker(null);
-  }, [focusRegion, sourcePicker?.activeSourceId, hasChinaPoints]);
+  }, [focusRegion, sourcePicker?.activeSourceId, hasChinaPoints, topology, routeTargetId]);
 
   useEffect(() => {
     if (!fsOpen) setFsPicker(null);
   }, [fsOpen]);
 
-  useEffect(() => {
-    if (!inlinePicker && !fsPicker) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setInlinePicker(null);
-        setFsPicker(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inlinePicker, fsPicker]);
+  useOverlayStackEntry({
+    open: Boolean(inlinePicker || fsPicker),
+    onClose: () => { setInlinePicker(null); setFsPicker(null); },
+  });
 
   const buildCityPicker = useCallback(
     (
@@ -2668,8 +2689,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
           return a.name.localeCompare(b.name);
         });
 
-      const hasRealBackbone = Boolean(backbone && Array.isArray(backbone.nodes) && backbone.nodes.length >= 2);
-      const metricHint = isBackboneMode || hasRealBackbone ? `Peer 均 ${metricLabel}` : metricLabel;
+      const metricHint = isBackboneMode ? `Peer 均 ${metricLabel}` : `当前源 ${metricLabel}`;
 
       const suppressedBbNodeIds = new Set<string>();
       for (const e of resolvedBackbone?.edges || []) {
@@ -2699,9 +2719,9 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
           suppressAlerts ||
           (!isAlertState(rowWorst) &&
             Boolean(n.suppressed || n.health?.suppressed || suppressedBbNodeIds.has(n.id)));
-        const v4 = v4Val > 0 ? fmtRawCompactMsValue(v4Val, loss, '', rowSuppress) : null;
-        const v6 = v6Val > 0 ? fmtRawCompactMsValue(v6Val, loss, '', rowSuppress) : null;
-        const fallback = !v4 && !v6 && allVal > 0 ? fmtRawCompactMsValue(allVal, loss, '', rowSuppress) : null;
+        const v4 = isBackboneMode && v4Val > 0 ? fmtRawCompactMsValue(v4Val, loss, '', rowSuppress) : null;
+        const v6 = isBackboneMode && v6Val > 0 ? fmtRawCompactMsValue(v6Val, loss, '', rowSuppress) : null;
+        const fallback = isBackboneMode && !v4 && !v6 && allVal > 0 ? fmtRawCompactMsValue(allVal, loss, '', rowSuppress) : null;
         const tel = lookupHostTelemetry(telemetryIdx, sid || n.id, opt?.name || n.name);
 
         rows.push({
@@ -2784,10 +2804,16 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
           );
           const sid = opt?.id || null;
           const hostId = m.primary.targetHostId || sid;
-          const targetLineKey = `tgt:${m.primary.id}`;
+          const chosen = m.entries.find(line => line.id === routeTargetId || line.targetId === routeTargetId);
+          const targetLineKey = `tgt:${(chosen ?? m.primary).id}`;
           const existing = hostId && rows.find((row) => row.hostId === hostId || row.sourceId === hostId);
           if (existing) {
             existing.targetLineKey = targetLineKey;
+            if (!isBackboneMode) {
+              existing.v4 = m.v4 ? fmtRawCompactStackRtt(m.v4) : null;
+              existing.v6 = m.v6 ? fmtRawCompactStackRtt(m.v6) : null;
+              existing.worstState = suppressAlerts ? 'healthy' : effectiveAlertState(pickWorstTargetSub(m.entries).health);
+            }
             continue;
           }
           const fam = String(m.primary.family || '').trim().toLowerCase();
@@ -2853,7 +2879,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         items: rows,
       };
     },
-    [sourcePicker, backboneGraph, resolvedBackbone, backbone, metricLabel, source?.iata, telemetryIdx, suppressAlerts, onSelectTarget]
+    [sourcePicker, backboneGraph, resolvedBackbone, metricLabel, source?.iata, telemetryIdx, suppressAlerts, onSelectTarget, routeTargetId]
   );
 
   const handleInlineFocusNodeChange = useCallback(
@@ -2906,7 +2932,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
   }, [inlinePicker?.iata, focusedInlineIata, backbone?.nodes, resolvedBackbone?.nodes, metricLabel]);
 
   type PeerRoute = { sourceId: string; peer: BackboneNodeData };
-  const [pendingPeer, setPendingPeer] = useState<(PeerRoute & { reverse?: PeerRoute }) | null>(null);
+  const [pendingPeer, setPendingPeer] = useState<(PeerRoute & { reverse?: PeerRoute; request?: number }) | null>(null);
   const [routeNotice, setRouteNotice] = useState('');
 
   const openSingleNode = useCallback((picker: PinnedCityPicker) => {
@@ -3058,11 +3084,13 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
 
   useEffect(() => {
     setRouteNotice('');
-  }, [sourcePicker?.activeSourceId, focusRegion]);
+  }, [sourcePicker?.activeSourceId, focusRegion, topology, routeTargetId]);
 
   useEffect(() => {
     if (!pendingPeer) return;
-    if (sourcePicker?.activeSourceId !== pendingPeer.sourceId) {
+    // 用户已回到全网或做过新的选择时，慢请求不能再打开上一次点击的链路。
+    if (sourcePicker?.activeSourceId !== pendingPeer.sourceId || topology === 'backbone' ||
+        (pendingPeer.request !== undefined && lockSourceNonce !== pendingPeer.request)) {
       setPendingPeer(null);
       return;
     }
@@ -3071,15 +3099,15 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
     const target = findMeasuredPeer(targets, peer);
     if (!target && pendingPeer.reverse && sourcePicker?.availableSources.some(s => s.id === pendingPeer.reverse?.sourceId)) {
       sourcePicker.onSelectSource(pendingPeer.reverse.sourceId);
-      setPendingPeer(pendingPeer.reverse);
+      setPendingPeer({ ...pendingPeer.reverse, request: topology ? (lockSourceNonce ?? 0) + 1 : undefined });
       return;
     }
     setPendingPeer(null);
     if (target) onSelectTarget?.(target);
     else setRouteNotice(`当前观测源及筛选条件下没有到 ${peer.name} 的探测线路`);
-  }, [pendingPeer, sourcePicker, loading, targetSourceId, source?.id, targets, onSelectTarget]);
+  }, [pendingPeer, sourcePicker, loading, targetSourceId, source?.id, targets, onSelectTarget, topology, lockSourceNonce]);
 
-  const handleSelectArc = useCallback((arc: GlobeArcItem) => {
+  const handleSelectArc = useCallback((arc: GlobeArcItem, pos: GlobeSelectScreenPos) => {
     if (!onSelectTarget) return;
     setFsOpen(false);
     setFsPicker(null);
@@ -3087,7 +3115,13 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
     setRouteNotice('');
     if (arc.data) {
       setPendingPeer(null);
-      onSelectTarget(arc.data as GeoNodePoint);
+      const target = arc.data as GeoNodePoint;
+      // 已选的弧只带实际线路。多主机共用的未选弧复用城市菜单，避免自动跳到延迟最低的主机。
+      if (topology && target.clusterTargets && dedupePhysicalGeoTargets(target.clusterTargets).length > 1) {
+        const node = standardGraph.nodes.find(n => n.arcId === arc.id);
+        if (node) return handleSelectNode(node, pos);
+      }
+      onSelectTarget(target);
       return;
     }
     if (!arc.endpoints || !resolvedBackbone || !sourcePicker) return;
@@ -3107,13 +3141,14 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
       setRouteNotice('该骨干线路的两端均不在可选观测源中');
       return;
     }
-    if (choice.option.id !== sourcePicker.activeSourceId) sourcePicker.onSelectSource(choice.option.id);
+    if (topology || choice.option.id !== sourcePicker.activeSourceId) sourcePicker.onSelectSource(choice.option.id);
     const reverseSource = matchSourceOption(sourcePicker.availableSources, choice.peer.id, choice.peer.name);
     setPendingPeer({
       sourceId: choice.option.id, peer: choice.peer,
+      request: topology ? (lockSourceNonce ?? 0) + 1 : undefined,
       reverse: reverseSource ? { sourceId: reverseSource.id, peer: choice.node } : undefined,
     });
-  }, [onSelectTarget, backboneGraph, resolvedBackbone, sourcePicker, targets]);
+  }, [onSelectTarget, backboneGraph, resolvedBackbone, sourcePicker, targets, topology, lockSourceNonce, standardGraph.nodes, handleSelectNode]);
 
   const handleFullscreenSelectNode = useCallback(
     (node: GlobeNodeItem, screenPos?: GlobeSelectScreenPos) => {
@@ -3208,6 +3243,7 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
         cameraLock={cameraLock}
         focusFlight={externalFlight}
         onPauseAutoRotate={pauseInline}
+        resumeTourLabel={topology ? topology === 'source' ? '返回全网并开始巡展' : '开始全网巡展' : undefined}
         onResumeAutoRotate={handleResumeAutoRotate}
         height={height}
         light={light}
@@ -3238,6 +3274,9 @@ const WorldGeoMapInner: React.FC<WorldGeoMapProps> = ({
             onInspectSource={onInspectSource}
             targetByKey={targetByKey}
             onSelectTarget={onSelectTarget}
+            onSelectTrace={onSelectTrace}
+            routeTargetId={routeTargetId}
+            insetTop={viewportInsetTop}
             onOpenChinaNet={onOpenChinaNet}
             onOpenHostDetail={onOpenHostDetail}
             onClose={closeInlinePicker}

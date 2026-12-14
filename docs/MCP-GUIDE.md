@@ -54,7 +54,7 @@
 
 | 工具 | 最低权限 | 用途与操作 |
 |---|---|---|
-| `network_overview` | 只读 | 网络拓扑与节点排行 |
+| `network_overview` | 只读 | 按 `source_host_id` 查询网络拓扑与节点排行。`global_trace_families` 按直连对端主机 ID 列出有路由历史的地址族，要求两端均在授权范围内。用 `network_trace_manage.history` 查看记录 |
 | `network_backbone` | 只读 | 骨干网互联矩阵与城市拓扑 |
 | `network_series` | 只读 | `single`、`batch` 查询延迟与丢包，`items` 最多 48 条 |
 | `network_diagnose_now` | 只读 | 传 `source_host_id`、`target_host_id` 即时探测，可指定 `relay_host_id` |

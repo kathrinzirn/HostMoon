@@ -64,6 +64,8 @@ export interface GlobeArcItem {
   width?: number;
   opacity?: number;
   dashed?: boolean;
+  /** 连续实线与同色实心流点，中断用静态标记表示。显式 dashed 优先。 */
+  continuous?: boolean;
   altitude?: number;
   lateralOffset?: number;
   highlighted?: boolean;
@@ -152,6 +154,8 @@ export interface Globe3DCanvasProps {
   interactive: boolean;
   compact?: boolean;
   showAutoRotateToggle?: boolean;
+  /** 自定义暂停状态下播放按钮的提示与无障碍名称。 */
+  resumeTourLabel?: string;
   /** 是否默认开启自动缓慢自转并轮番展开/收回各地区节点浮窗（任何用户手动操作后立即退出为标准交互模式） */
   autoTour?: boolean;
   /** 自动动态预览状态变化回调（用于调用方在「全球骨干预览」与「标准源→目标」间无缝切换） */
@@ -170,7 +174,7 @@ export interface Globe3DCanvasProps {
     node: GlobeNodeItem,
     screenPos?: GlobeSelectScreenPos
   ) => void;
-  onSelectArc?: (arc: GlobeArcItem) => void;
+  onSelectArc?: (arc: GlobeArcItem, screenPos: GlobeSelectScreenPos) => void;
   /** 点击画布空白处回调（用于收起外部固定浮窗） */
   onClickEmpty?: () => void;
   extraTopRight?: React.ReactNode;
@@ -207,6 +211,8 @@ interface PreparedArc {
   idHash: number;
   flowKey: string;
   flowParams: ArcFlowParams;
+  continuous: boolean;
+  showOutageMarker: boolean;
   /** 预分配屏幕投影缓冲（每帧复写，零每帧数组分配） */
   projX: Float32Array;
   projY: Float32Array;
@@ -433,6 +439,40 @@ function strokeVisibleArc(
   if (hasStroke) {
     ctx.stroke();
   }
+}
+
+/** 标记锚定在球面弧线中点，随主线一起缓存。短弧与背面弧不遮挡节点。 */
+function drawOutageMarker(
+  ctx: CanvasRenderingContext2D,
+  { projX, projY, vis, count }: PreparedArc,
+  compact: boolean,
+  light: boolean
+): void {
+  const mid = Math.floor(count / 2);
+  if (!vis[mid] || !(vis[mid - 1] || vis[mid + 1])) return;
+  const x = projX[mid];
+  const y = projY[mid];
+  const radius = compact ? 4.5 : 5.5;
+  const clearance = radius + (compact ? 5 : 7);
+  const end = count - 1;
+  if (
+    (vis[0] && Math.hypot(x - projX[0], y - projY[0]) < clearance) ||
+    (vis[end] && Math.hypot(x - projX[end], y - projY[end]) < clearance)
+  ) return;
+
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = light ? '#475569' : '#536179';
+  ctx.fill();
+  ctx.strokeStyle = light ? 'rgba(255,255,255,0.85)' : 'rgba(226,232,240,0.65)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - radius * 0.46, y);
+  ctx.lineTo(x + radius * 0.46, y);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = compact ? 1.5 : 1.8;
+  ctx.stroke();
 }
 
 interface HoverState {
@@ -764,6 +804,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
   interactive,
   compact = false,
   showAutoRotateToggle = true,
+  resumeTourLabel,
   autoTour = false,
   onAutoPreviewChange,
   previewBadgeLabel = '全球骨干',
@@ -1135,6 +1176,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
         arcAngleRad: effectiveAngle,
         light,
       });
+      const continuous = Boolean(item.continuous && !item.dashed);
       return {
         item,
         xyz,
@@ -1145,6 +1187,8 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
         idHash: hashString32(flowKey),
         flowKey,
         flowParams,
+        continuous,
+        showOutageMarker: continuous && flowParams.state === 'outage' && !flowParams.suppressAlertVisual,
         projX: new Float32Array(count),
         projY: new Float32Array(count),
         vis: new Uint8Array(count),
@@ -2394,7 +2438,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
           let remainingBudget = GLOBAL_PACKET_BUDGET;
           for (let i = sortedArcs.length - 1; i >= 0; i--) {
             const pa = sortedArcs[i];
-            if (pa.item.animated === false) continue;
+            if (pa.item.animated === false || pa.showOutageMarker) continue;
             const fp = pa.flowParams;
             if (pa.item.dashed && fp.state !== 'outage') continue;
             if (budgetMap.has(pa.flowKey)) continue;
@@ -2423,7 +2467,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
       }
 
       const flowRtMap = flowRuntimeRef.current;
-      const headCoreFill = light ? '#ffffff' : '#0b111d';
+      const defaultHeadCoreFill = light ? '#ffffff' : '#0b111d';
       const neutralProbeCol = light ? '#8E8E93' : '#98989D';
 
       const projectArc = (pa: PreparedArc): boolean => {
@@ -2575,6 +2619,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
           const minAlphaForFlow = isOutage ? 0.2 : 0.32;
           const canDrawFlow =
             pa.item.animated !== false &&
+            !pa.showOutageMarker &&
             (!pa.item.dashed || isOutage) &&
             alpha >= minAlphaForFlow &&
             count >= 2;
@@ -2626,12 +2671,16 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
             tctx.lineWidth = lineWidth;
             if (pa.item.dashed) {
               setDash(DASH_4_4);
-            } else if (!fp.useLegacy && fp.lineDash) {
+            } else if (!pa.continuous && !fp.useLegacy && fp.lineDash) {
               setDash(fp.lineDash as number[]);
             } else {
               setDash(EMPTY_DASH);
             }
             strokeVisibleArc(tctx, projX, projY, vis, count);
+            if (pa.showOutageMarker) {
+              tctx.globalAlpha = Math.min(1, rawAlpha / fp.lineAlpha) * arcRevealMul;
+              drawOutageMarker(tctx, pa, compact, light);
+            }
           }
 
           // 3. 光点渲染（reduced-motion 静态头点随静态层绘制；动态光点随动态层绘制）
@@ -2643,13 +2692,14 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
           const headRadiusBase =
             Math.max(1.85, lineWidth * 0.92) +
             (fp.useLegacy || isSuppressed ? 0 : fp.headRadiusBonus);
-          const headRingColor = isSuppressed
-            ? isOutage
+          const headCoreFill = pa.continuous ? arcBaseColor : defaultHeadCoreFill;
+          const headRingColor = pa.continuous
+            ? arcBaseColor
+            : isSuppressed && isOutage
               ? neutralProbeCol
-              : arcBaseColor
-            : !fp.useLegacy && fp.headColor
-              ? fp.headColor
-              : arcBaseColor;
+              : !isSuppressed && !fp.useLegacy && fp.headColor
+                ? fp.headColor
+                : arcBaseColor;
 
           if (prefersReducedMotion) {
             if (opts.drawStatic && !fp.useLegacy) {
@@ -3777,7 +3827,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
             avoidRect,
           });
         } else if (hit.arc && onSelectArc) {
-          onSelectArc(hit.arc);
+          onSelectArc(hit.arc, { x: clickX, y: clickY, boxW: rect.width, boxH: rect.height });
         } else {
           onClickEmpty?.();
         }
@@ -3949,15 +3999,16 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
     kickRenderRef.current?.();
   };
 
+  const resumeTitle = resumeTourLabel || (cameraLock
+    ? '解除源视角锁定并恢复自动巡展'
+    : isTourMode
+      ? '开启全球骨干动态预览'
+      : '开启地球缓慢自转');
   const rotateTitle = autoRotate
     ? isTourMode
       ? '暂停自动预览与自转'
       : '暂停地球自转'
-    : cameraLock
-      ? '解除源视角锁定并恢复自动巡展'
-      : isTourMode
-        ? '开启全球骨干动态预览'
-        : '开启地球缓慢自转';
+    : resumeTitle;
   const resetViewTitle = cameraLock ? requestedLock?.destination ? '复位至观测路径' : '复位至当前观测源视角' : '复位至默认 3D 地球视角';
 
   return (
@@ -4043,7 +4094,7 @@ const Globe3DCanvasInner: React.FC<Globe3DCanvasProps> = ({
             <button
               type="button"
               onClick={handleAdvanceTourStop}
-              title="切换至下一个地区节点（点右上角「暂停」可切换为标准视图）"
+              title="切换至下一个地区节点"
               className="absolute bottom-2.5 left-3 z-10 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium hm-control hover:border-hm-gold transition-colors cursor-pointer tabular-nums"
             >
               <span

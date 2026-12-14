@@ -49,7 +49,7 @@ func networkTools() []toolDef {
 	return []toolDef{
 		{
 			Name: "network_overview", MinScope: model.ScopeReadOnly,
-			Description: "获取全球节点与三区（北美/欧洲/亚太）网络拓扑、地区 P95 排行、节点明细排行及可见的四网回程观测源 ID（china_return_source_ids；支持 from_ms/to_ms 或 hours）",
+			Description: "获取观测源的网络拓扑、地区和节点排行、可见四网观测源 china_return_source_ids。global_trace_families 按直连对端主机 ID 列出双方均可访问且留有双向路由记录的地址族，详情用 network_trace_manage.history。支持 from_ms/to_ms 或 hours",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"source_host_id": map[string]any{"type": "string"}, "protocol": map[string]any{"type": "string"}, "family": map[string]any{"type": "string"}, "hours": map[string]any{"type": "number"}, "from_ms": map[string]any{"type": "integer"}, "to_ms": map[string]any{"type": "integer"}}},
 		},
 		{

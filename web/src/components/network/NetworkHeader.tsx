@@ -5,12 +5,11 @@ import { SegmentedControl, type SegmentedOption } from '../SegmentedControl';
 
 type NetworkTab = 'global' | 'china' | 'relay' | 'targets';
 
-export function NetworkHeader({ host, tab, onChange, children, onInteract }: {
+export function NetworkHeader({ host, tab, onChange, children }: {
   host: HTMLElement | null;
   tab: NetworkTab;
   onChange: (tab: NetworkTab) => void;
   children: ReactNode;
-  onInteract: () => void;
 }) {
   const [width, setWidth] = useState(0);
   const [open, setOpen] = useState(false);
@@ -54,7 +53,7 @@ export function NetworkHeader({ host, tab, onChange, children, onInteract }: {
     { value: 'targets', label: compact ? '目标' : '探测目标', 'aria-label': '探测目标', icon: compact ? undefined : <Radio /> },
   ];
   return createPortal(
-    <div className="relative flex items-center gap-1 md:gap-2 min-w-0" onPointerDownCapture={onInteract} onKeyDownCapture={onInteract}>
+    <div className="relative flex items-center gap-1 md:gap-2 min-w-0">
       {width < 185 ? (
         <select aria-label="网络分区" value={tab} onChange={event => onChange(event.target.value as NetworkTab)}
           className="hm-pill-btn min-w-0 max-w-full h-8 px-1.5 text-xs">

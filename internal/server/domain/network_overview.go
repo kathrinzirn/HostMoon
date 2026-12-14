@@ -51,6 +51,7 @@ type NetworkTargetRank struct {
 
 type NetworkOverviewResp struct {
 	ChinaReturnSourceIDs       []string                  `json:"china_return_source_ids"`
+	GlobalTraceFamilies        map[string][]string       `json:"global_trace_families,omitempty"`
 	SourceHostID               string                    `json:"source_host_id"`
 	SourceHostName             string                    `json:"source_host_name"`
 	SourceLat                  float64                   `json:"source_lat"`
@@ -107,6 +108,32 @@ func (s *Service) GetNetworkOverviewForCaller(caller Caller, sourceHostID, proto
 		}
 	}
 	return s.getNetworkOverviewInternal(&caller, sourceHostID, protocolFilter, family, fromMs, toMs, nil, nil)
+}
+
+// 只给管理端可查看双向路由历史的直连主机对加标记。每次查询都基于当前历史，
+// 不将标记写回内部计算、游客投影和其他请求共用的总览缓存。
+func (s *Service) withGlobalTraceFamilies(resp *NetworkOverviewResp, caller Caller, hosts map[string]model.Host) *NetworkOverviewResp {
+	source := hosts[resp.SourceHostID]
+	if !globalTraceMember(source) || !caller.CanAccessHost(source) {
+		return resp
+	}
+	var peers []string
+	for i := range resp.TargetRanking {
+		r := &resp.TargetRanking[i]
+		if r.TargetHost == "" || r.TargetHost == source.ID || (r.RouteMode != "" && r.RouteMode != model.RouteDirect) || r.RelayHostID != "" {
+			continue
+		}
+		if peer := hosts[r.TargetHost]; globalTraceMember(peer) && caller.CanAccessHost(peer) {
+			peers = append(peers, peer.ID)
+		}
+	}
+	families, err := s.Meta.GlobalTraceFamilies(source.ID, peers)
+	if err != nil || len(families) == 0 {
+		return resp
+	}
+	out := *resp
+	out.GlobalTraceFamilies = families
+	return &out
 }
 
 // GetNetworkOverview 按 (target_id, protocol, family, route_mode, relay_host_id) 复合键聚合，
@@ -228,6 +255,13 @@ func (s *Service) getNetworkOverviewInternalWithOpts(
 		fromMs, toMs = normalizeNetOverviewWindow(fromMs, toMs, nowMs)
 	}
 
+	// 在缓存和 singleflight 之外按调用方追加历史，内部计算没有 caller。
+	finish := func(resp *NetworkOverviewResp, err error) (*NetworkOverviewResp, error) {
+		if err == nil && caller != nil {
+			resp = s.withGlobalTraceFamilies(resp, *caller, hostMap)
+		}
+		return resp, err
+	}
 	var cacheKey string
 	if !isScoped && s.netOvCache != nil {
 		cacheKey = fmt.Sprintf("%s|%s|%s|%d|%d|%v|%v|%s", sourceHostID, protocolFilter, family, fromMs, toMs, chinaICMPEnabled, anomalyPremiumOnly, anomalySensitivity)
@@ -236,7 +270,7 @@ func (s *Service) getNetworkOverviewInternalWithOpts(
 		}
 
 		if cached := s.cachedNetworkOverview(cacheKey); cached != nil {
-			return cached, nil
+			return finish(cached, nil)
 		}
 	}
 
@@ -255,9 +289,9 @@ func (s *Service) getNetworkOverviewInternalWithOpts(
 		)
 	}
 	if cacheKey != "" {
-		return s.netOvFlight.Do(cacheKey, compute)
+		return finish(s.netOvFlight.Do(cacheKey, compute))
 	}
-	return compute()
+	return finish(compute())
 }
 
 func (s *Service) pickDefaultProbeSourceHostID(candidates []model.Host, configuredID string) string {

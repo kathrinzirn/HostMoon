@@ -7,6 +7,20 @@ export interface TraceLink {
   family: GlobalTraceFamily;
 }
 
+export interface TraceCursor extends TraceLink {
+  selectedAt: string;
+  direction: 'forward' | 'reverse';
+}
+
+// 对调端点继续比较同一轮。这里只记时间和方向，跳点始终从当前授权的响应读取。
+export function recallTraceCursor(link: TraceLink, cursor?: TraceCursor | null) {
+  if (!cursor || cursor.family !== link.family) return;
+  if (cursor.sourceHostId === link.sourceHostId && cursor.targetHostId === link.targetHostId) return cursor;
+  if (cursor.sourceHostId === link.targetHostId && cursor.targetHostId === link.sourceHostId) {
+    return { selectedAt: cursor.selectedAt, direction: 'forward' as const };
+  }
+}
+
 interface ObservedLine {
   target_host_id?: string;
   route_mode?: string;

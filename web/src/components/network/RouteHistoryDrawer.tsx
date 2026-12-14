@@ -8,7 +8,7 @@ import { formatFamilyLabel } from '../../utils/networkLabels';
 import { buildTracePath } from '../../utils/networkTracePath';
 import {
   compareTraceRound, traceEgressNotice, traceEndpointLabel, traceProtocolLabel, traceStatusText,
-  type RouteHistory, type TraceDirection, type TraceLink,
+  recallTraceCursor, type TraceCursor, type RouteHistory, type TraceDirection, type TraceLink,
 } from '../../utils/networkTraceHistory';
 import { SegmentedControl } from '../SegmentedControl';
 import { SelectDropdown } from '../SelectDropdown';
@@ -31,7 +31,13 @@ interface PublicRouteProps extends Props {
   onUnavailable?: () => void;
 }
 
-type GlobalRouteProps = Props & TraceLink & { familyPicker: ReactNode };
+type GlobalRouteProps = Props & TraceLink & {
+  familyPicker: ReactNode;
+  cursor: TraceCursor | null;
+  onCursorChange: (cursor: TraceCursor) => void;
+  recorded: boolean;
+  refreshOverview: () => void;
+};
 
 function EndpointNote({ node, family, port, protocol }: {
   node?: GlobalTraceNode; family: GlobalTraceFamily; port?: number; protocol?: RouteHistory['protocol'];
@@ -94,8 +100,20 @@ function RouteHistoryView(props: PublicRouteProps | GlobalRouteProps) {
     ? `/api/public/network/traces?${new URLSearchParams({ source_public_id: props.publicSourceId, public_target_id: props.publicTargetId })}`
     : `/api/v1/network/traces/global?${new URLSearchParams({ source_host_id: props.sourceHostId, target_host_id: props.targetHostId, family })}`;
   const [history, setHistory] = useState<RouteHistory | null>(null);
-  const [selectedAt, setSelectedAt] = useState('');
-  const [direction, setDirection] = useState<'forward' | 'reverse'>('forward');
+  const previous = visitor ? undefined : recallTraceCursor(props, props.cursor);
+  const [selectedAt, setSelectedAt] = useState(previous?.selectedAt ?? '');
+  const [direction, setDirection] = useState<'forward' | 'reverse'>(previous?.direction ?? 'forward');
+  const sourceHostId = visitor ? '' : props.sourceHostId;
+  const targetHostId = visitor ? '' : props.targetHostId;
+  const remember = visitor ? undefined : props.onCursorChange;
+  useEffect(() => {
+    remember?.({ sourceHostId, targetHostId, family, direction, selectedAt });
+  }, [remember, sourceHostId, targetHostId, family, direction, selectedAt]);
+  // 一次手动采集后即使总览暂停自动刷新也能看见新标记。相同差异仅触发一次补刷。
+  const hasHistory = history && Boolean(history.items?.length);
+  const refreshOverview = !visitor && hasHistory !== null && hasHistory !== props.recorded
+    ? props.refreshOverview : undefined;
+  useEffect(() => { refreshOverview?.(); }, [refreshOverview]);
   const [configuring, setConfiguring] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');

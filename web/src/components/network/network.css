@@ -202,3 +202,104 @@
     opacity: 0.24;
   }
 }
+
+/* 全球网络。选线前在地图上操作，选线后同一组控件移到详情标题栏。 */
+.hm-observation-tools, .hm-observation-bar, .hm-endpoint-label, .hm-swap-endpoints,
+.hm-trace-shortcut, .hm-trace-menu > button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.hm-observation-tools {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 9px;
+}
+.hm-observation-tools .hm-globe-navigation { margin-left: auto; min-width: 0; max-width: 100%; }
+.hm-observation-tools .hm-globe-control-actions { margin-left: auto; }
+.hm-observation-tools > [role="radiogroup"] { flex-shrink: 0; }
+.hm-observation-tools .hm-globe-navigation .hm-seg-option { padding-inline: 8px; }
+.hm-globe-window-body:has(> .hm-global-globe-stage),
+.hm-observation-header { scroll-margin-top: calc(var(--hm-sticky-top, 68px) + 12px); }
+[data-globe-window-fullscreen] .hm-observation-header { scroll-margin-top: 8px; }
+.hm-observation-bar {
+  container: endpoints / inline-size;
+  flex: 1 1 0;
+  gap: 4px;
+  max-width: 760px;
+}
+.hm-observation-header .hm-observation-bar { margin-right: auto; }
+.hm-endpoint { flex: 1 1 0; min-width: 0; }
+.hm-endpoint > button { padding-inline: 9px; gap: 5px; }
+.hm-endpoint-label { gap: 8px; font-size: 12px; font-weight: 550; }
+.hm-endpoint-role {
+  font-size: 10.5px;
+  color: var(--hm-muted);
+  font-weight: 500;
+  flex: none;
+  white-space: nowrap;
+}
+.hm-endpoint-short { display: none; }
+.hm-swap-endpoints, .hm-trace-shortcut, .hm-trace-menu > button {
+  flex-shrink: 0;
+  justify-content: center;
+  height: 32px;
+  border-radius: var(--hm-control-radius);
+  color: var(--hm-accent);
+  font-weight: 600;
+  font-size: 11px;
+  gap: 5px;
+}
+.hm-swap-endpoints { width: 32px; }
+span.hm-swap-endpoints { color: var(--hm-muted); }
+button.hm-swap-endpoints, .hm-trace-shortcut { cursor: pointer; }
+.hm-trace-shortcut, .hm-trace-menu > button {
+  padding-inline: 9px;
+  background: var(--hm-accent-soft);
+  box-shadow: none;
+  border: 1px solid color-mix(in srgb, var(--hm-accent) 18%, transparent);
+}
+.hm-trace-menu { flex: none; }
+button.hm-swap-endpoints:hover, .hm-trace-shortcut:hover, .hm-trace-menu > button:hover {
+  background: color-mix(in srgb, var(--hm-accent) 14%, transparent);
+}
+.hm-observation-bar button:focus-visible { outline: 2px solid var(--hm-focus); outline-offset: 1px; }
+@container endpoints (max-width: 590px) {
+  .hm-endpoint-full { display: none; }
+  .hm-endpoint-short { display: block; }
+}
+@container endpoints (max-width: 415px) {
+  .hm-endpoint-role { display: none; }
+  .hm-endpoint > button { padding-inline: 6px; gap: 2px; }
+  .hm-endpoint-label { font-size: 11.5px; }
+  .hm-swap-endpoints { width: 27px; }
+  .hm-trace-shortcut, .hm-trace-menu > button { padding-inline: 6px; gap: 2px; }
+  .hm-trace-shortcut > svg, .hm-trace-menu > button > svg:first-child { display: none; }
+}
+@container endpoints (max-width: 295px) {
+  .hm-endpoint > button { padding-inline: 4px; }
+  .hm-endpoint-label { font-size: 11px; }
+  .hm-swap-endpoints { width: 23px; }
+}
+@container globe-tools (max-width: 1060px) {
+  .hm-observation-tools .hm-observation-bar { order: 3; flex-basis: 100%; max-width: none; }
+}
+@container globe-tools (max-width: 620px) {
+  .hm-observation-tools { gap: 6px; padding: 6px; }
+  .hm-observation-tools .hm-globe-navigation .hm-seg-option { padding-inline: 5px; }
+  .hm-observation-tools > [role="radiogroup"] .hm-seg-option { padding-inline: 6px; }
+}
+@container globe-tools (max-width: 485px) {
+  .hm-observation-tools .hm-globe-control-actions { margin-left: auto; gap: 6px; }
+  .hm-observation-tools .hm-globe-navigation { order: 2; margin: 0; flex-basis: 100%; }
+  .hm-observation-tools .hm-globe-navigation .hm-seg-track { width: 100%; }
+  .hm-observation-tools .hm-globe-navigation .hm-seg-option { flex-grow: 1; }
+  .hm-observation-tools > [role="radiogroup"] svg { display: none; }
+}
+@container globe-tools (max-width: 315px) {
+  .hm-observation-tools { padding: 4px; gap: 4px; }
+  .hm-observation-tools > [role="radiogroup"] .hm-seg-option { gap: 0; padding-inline: 5px; }
+  .hm-observation-tools .hm-globe-control-actions > button { padding-inline: 5px; }
+  .hm-observation-tools .hm-globe-control-actions > button svg { display: none; }
+  .hm-observation-tools .hm-globe-control-actions > label { gap: 4px; }
+}

@@ -6,6 +6,7 @@ import type { GlobeRegionKey } from '../utils/globeMath';
 import type { WorldGeoSourcePickerConfig } from './WorldGeoMap';
 import { GlobalSourceDock } from './GroupedSourceDock';
 import { SegmentedControl } from './SegmentedControl';
+import { Network, Radio } from 'lucide-react';
 
 interface GlobeToolbarProps {
   navigation: ReactNode;
@@ -34,25 +35,45 @@ export function GlobeToolbar({ navigation, source, family, selection, options }:
   );
 }
 
-export function GlobalMapToolbar({ region, onRegionChange, picker, children }: {
+export function GlobalMapToolbar({ region, onRegionChange, picker, children, observation }: {
   region: GlobeRegionKey;
   onRegionChange: (region: GlobeRegionKey) => void;
   picker: WorldGeoSourcePickerConfig;
   children?: ReactNode;
+  observation?: {
+    topology: 'backbone' | 'source';
+    onChange: (mode: 'backbone' | 'source') => void;
+    endpoints?: ReactNode;
+    notice?: ReactNode;
+  };
 }) {
   const regions = useContext(GlobeViewContext)?.view?.regions;
   useLayoutEffect(() => {
     if (regions && region !== 'GLOBAL' && !regions.includes(region)) onRegionChange('GLOBAL');
   }, [region, regions, onRegionChange]);
 
+  const navigation = (
+    <SegmentedControl size="xs" aria-label="大洲快速定位" value={region} onChange={next => onRegionChange(next === region ? 'GLOBAL' : next)}
+      options={[{ value: 'GLOBAL', label: '全球' }, ...(regions ?? []).map(key => ({ value: key, label: GLOBE_REGION_META_MAP[key].shortLabel }))]} />
+  );
+  if (!observation) return <GlobeToolbar source={<GlobalSourceDock picker={picker} />} options={children} navigation={navigation} />;
   return (
-    <GlobeToolbar
-      source={<GlobalSourceDock picker={picker} />}
-      options={children}
-      navigation={
-        <SegmentedControl size="xs" aria-label="大洲快速定位" value={region} onChange={next => onRegionChange(next === region ? 'GLOBAL' : next)}
-          options={[{ value: 'GLOBAL', label: '全球' }, ...(regions ?? []).map(key => ({ value: key, label: GLOBE_REGION_META_MAP[key].shortLabel }))]} />
-      }
-    />
+    <div className="hm-globe-toolbar @container/globe-tools min-w-0 text-xs">
+      <div className="hm-globe-strip hm-observation-tools pointer-events-auto">
+        <SegmentedControl size="xs" aria-label="地图视图" value={observation.topology}
+          onChange={next => { if (next !== observation.topology) observation.onChange(next); }}
+          options={[
+            { value: 'backbone', label: '全网', icon: <Network />, title: '查看全网骨干' },
+            { value: 'source', label: '单源', icon: <Radio />, title: '只看当前观测源的线路', disabled: !picker.activeSourceId },
+          ]} />
+        {observation.endpoints}
+        <div className="hm-globe-navigation">{navigation}</div>
+        <div className="hm-globe-control-actions flex items-center gap-2">
+          {children}
+          <GlobeWindowButton />
+        </div>
+      </div>
+      {observation.notice}
+    </div>
   );
 }

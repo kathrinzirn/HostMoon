@@ -3,6 +3,7 @@ import { GlobeMainWindow } from './GlobeMainWindow';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Download, Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { exportTrendChartsToPng } from '../utils/exportTrendPng';
+import { useOverlayStackEntry } from './ui/Sheet';
 
 export interface ChinaISPTrendExportButtonProps {
   title: string;
@@ -268,16 +269,8 @@ const GlobeStageContent: React.FC<ChinaISPStageProps> = ({
     }
   }, [splitOpen, panelExpanded]);
 
-  useEffect(() => {
-    if (!panelExpanded || typeof window === 'undefined') return;
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        setPanelExpanded(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [panelExpanded]);
+  // Esc 只处理最上层的菜单、设置或展开的面板。
+  useOverlayStackEntry({ open: panelExpanded && splitOpen, onClose: () => setPanelExpanded(false) });
 
   const resolvedSplitPanel =
     splitOpen && splitTrendPanel

@@ -29,6 +29,9 @@ export interface SelectDropdownProps {
   value: string;
   onChange: (value: string) => void;
   options: SelectOption[];
+  /** 触发器可紧凑展示，列表和搜索始终保留完整名称。 */
+  triggerLabel?: React.ReactNode;
+  'aria-label'?: string;
   placeholder?: string;
   prefix?: string;
   /** sm = h-8 (32px, 紧凑工具栏), md = h-10 (40px, 标准行), lg = h-12 (48px, 宽松表单行) */
@@ -55,6 +58,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   value,
   onChange,
   options,
+  triggerLabel,
+  'aria-label': ariaLabel,
   placeholder = '请选择',
   prefix,
   size = 'sm',
@@ -239,12 +244,12 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
 
   const triggerInner = (
     <>
-      <span className="truncate flex items-center gap-1.5 min-w-0">
+      {triggerLabel ?? <span className="truncate flex items-center gap-1.5 min-w-0">
         {prefix && <span className="opacity-60 shrink-0 font-normal">{prefix}</span>}
         <span className={selected ? 'truncate font-medium' : 'truncate opacity-55 font-normal'}>
           {selected ? selected.label : placeholder}
         </span>
-      </span>
+      </span>}
       <ChevronDown
         className={`size-3.5 opacity-60 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
           open ? 'rotate-180 opacity-100' : ''
@@ -263,6 +268,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
           type="button"
           disabled={disabled}
           title={title}
+          aria-label={ariaLabel}
           aria-haspopup="listbox"
           aria-expanded={open}
           onClick={() => !disabled && setOpen(true)}
@@ -357,6 +363,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
         type="button"
         disabled={disabled}
         title={title}
+        aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open && popover ? `${triggerId}-list` : undefined}

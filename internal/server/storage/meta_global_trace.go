@@ -160,6 +160,37 @@ func (s *MetaStore) InsertGlobalTrace(link model.GlobalTraceLink, round model.Gl
 	return err
 }
 
+// GlobalTraceFamilies 按无向主机对批查仍有记录的地址族。每个对端只需两次链路索引探测，
+// 不加载逐跳 JSON，也不依赖当前选择、探测协议或延迟图时间窗。
+func (s *MetaStore) GlobalTraceFamilies(sourceID string, peerIDs []string) (map[string][]string, error) {
+	if sourceID == "" || len(peerIDs) == 0 {
+		return nil, nil
+	}
+	peers, err := json.Marshal(peerIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.ro().Query(`WITH peers(peer) AS (SELECT DISTINCT value FROM json_each(?2)),
+		families(family) AS (VALUES ('ipv4'), ('ipv6'))
+		SELECT p.peer, f.family FROM peers p CROSS JOIN families f
+		WHERE EXISTS (SELECT 1 FROM global_trace_history h
+			WHERE h.a=min(?1,p.peer) AND h.b=max(?1,p.peer) AND h.family=f.family)
+		ORDER BY p.peer, f.family`, sourceID, string(peers))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make(map[string][]string)
+	for rows.Next() {
+		var peer, family string
+		if err := rows.Scan(&peer, &family); err != nil {
+			return nil, err
+		}
+		result[peer] = append(result[peer], family)
+	}
+	return result, rows.Err()
+}
+
 func (s *MetaStore) ListGlobalTraces(sourceID, peerID, family string, limit int) ([]model.GlobalTraceRound, error) {
 	link := model.NewGlobalTraceLink(sourceID, peerID, family)
 	if !link.Valid() {

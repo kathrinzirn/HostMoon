@@ -66,11 +66,15 @@ async function fetchOverview(
       `/api/v1/network/targets?${targetQuery}`, withSchedule ? { ...REVALIDATE, signal } : { signal },
     ),
   ]);
+  if (srcHostId && overview?.source_host_id !== srcHostId) {
+    throw new Error('返回的观测源与当前选择不一致，请重新加载');
+  }
   return {
     overview,
     targets: Array.isArray(result) ? result : result.targets,
     schedule: Array.isArray(result) ? undefined : result.schedule,
     loadedSrcHostId: srcHostId || overview?.source_host_id || '',
+    loadedSubTab: subTab,
     chinaISPICMPEnabled: Boolean(overview?.china_isp_icmp_enabled),
     serverDefaultSourceId: String(overview?.default_source_host_id || '').trim(),
     serverDefaultLoaded: true,
@@ -122,7 +126,7 @@ export function useNetworkOverview(options: OverviewOptions) {
   const { srcHostId, subTab, proto, family, chinaProto, setChinaProto, setErr } = options;
   const { refreshTick, resolvedWindow, rangeKey, advance } = useNetworkWindow(options);
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchOverview>>>({
-    overview: null, targets: [], schedule: undefined, loadedSrcHostId: '',
+    overview: null, targets: [], schedule: undefined, loadedSrcHostId: '', loadedSubTab: subTab,
     chinaISPICMPEnabled: false, serverDefaultSourceId: '', serverDefaultLoaded: false,
   });
   const [overviewLoading, setOverviewLoading] = useState(true);

@@ -6,7 +6,13 @@ Global Network traces both directions of a selected direct link. By default it u
 
 ## Inspect a link on the global map
 
-Click a line or a destination on the globe to open link details. If several nodes share a city, choose a destination from the city menu. The global view is always available. Region shortcuts follow the points on the map. During the tour they follow the backbone topology. Once you select a source, they follow that source and its visible destinations.
+In the admin view, use **All nodes** (全网) for the backbone or **Single source** (单源) for the direct links of one source. Click a line or destination, or search for both endpoints above the map. Search also works for nodes without coordinates. Choose a specific host when several share a city. The globe and region shortcuts move the camera. Changing the time range or refreshing keeps the current view. Only regions with visible points have shortcuts.
+
+A thicker solid line highlights the selected link. Its color, latency and loss follow the selected host, address family and protocol. The city alert ring still covers other hosts in that city. A gray circle with a horizontal bar marks an observed outage. One backbone line can represent multiple connections. Hover over it to check how many were affected.
+
+**MTR** means the host pair has retained route history. Select **MTR** above the map and choose a destination and address family to read it. The single-source map labels destinations when the host is unambiguous. Use the destination list to check individual hosts in a shared city. Retention determines the available history independently of the latency window. A configured link with no recorded rounds has no marker.
+
+Change either endpoint in the detail header. If the destination can serve as a source, select the double arrow between them to reverse the view of the same round. Switching to a third source keeps the destination and the current tab when available. Choose a different destination or time window if the new source has no matching data. Close details to return to the single-source map. Select **全网** or play to return to the backbone. For latency, histogram and bandwidth views, change the observation family and protocol above the chart.
 
 The **China ISP observation points** switch (中国四网观测点) in the upper right of the admin map starts off. Turn it on to see the current source’s paths to the four China networks. Managed hosts in the same cities stay visible when you turn it off. The switch affects only the current view. Probes and history collection continue unchanged.
 

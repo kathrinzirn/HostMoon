@@ -3,7 +3,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.server
-    image: hostmoon-server:${HOSTMOON_VERSION:-1.4.32-core-mcp-network-webssh}
+    image: hostmoon-server:${HOSTMOON_VERSION:-1.4.33-core-mcp-network-webssh}
     container_name: hostmoon-server
     restart: unless-stopped
     # 使用 host 网络：

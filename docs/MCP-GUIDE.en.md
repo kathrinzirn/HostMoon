@@ -54,7 +54,7 @@ For tools with multiple actions, set `action` to the operation you want. For a s
 
 | Tool | Minimum access | Usage and actions |
 |---|---|---|
-| `network_overview` | Read-only | View network topology and node rankings. |
+| `network_overview` | Read-only | Query topology and rankings by `source_host_id`. For direct peers, `global_trace_families` maps peer host IDs to address families with retained route history. Both endpoints must be in scope. Read the rounds with `network_trace_manage.history`. |
 | `network_backbone` | Read-only | View the backbone interconnection matrix and city topology. |
 | `network_series` | Read-only | Use `single` or `batch` to query latency and packet loss. Pass up to 48 entries in `items`. |
 | `network_diagnose_now` | Read-only | Run a probe immediately with `source_host_id` and `target_host_id`. Optionally specify `relay_host_id`. |
